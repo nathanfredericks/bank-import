@@ -31,10 +31,12 @@ import {
   unexpectedPage,
   ConnectionError,
 } from "../../src/banks/connection-errors.ts";
+import { matchAccounts } from "../../src/banks/Bank.ts";
+import { parseLosslessJson } from "../../src/banks/money.ts";
 import {
-  readAccounts as readRogers,
+  accountNumberIn,
+  postedSnapshot as rogersSnapshot,
 } from "../../src/banks/rogers-bank/RogersBank.ts";
-import { parseBankJson } from "../../src/banks/rogers-bank/schemas.ts";
 import {
   readAccounts as readTangerine,
   validateAccounts,
@@ -99,15 +101,14 @@ export function rogersBankSyncResult(input: {
   detail: string;
   activity: string;
 }) {
-  return asSent(
-    decode(() =>
-      readRogers(
-        parseBankJson(input.detail),
-        parseBankJson(input.activity),
-        input.accountId,
-      ),
-    ),
+  const detail = parseLosslessJson(input.detail, ["value"]);
+  const [account] = matchAccounts(
+    [accountNumberIn(detail)],
+    (number) => number,
+    [input.accountId],
   );
+  const activity = parseLosslessJson(input.activity, ["value"]);
+  return asSent(rogersSnapshot(account!.id, activity));
 }
 
 export function eqBankSyncResult(input: {

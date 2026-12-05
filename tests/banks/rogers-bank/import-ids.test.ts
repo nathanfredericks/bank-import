@@ -2,17 +2,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { accountId } from "../../../src/banks/Bank.ts";
-import {
-  readAccounts as readRogers,
-} from "../../../src/banks/rogers-bank/RogersBank.ts";
+import { postedSnapshot } from "../../../src/banks/rogers-bank/RogersBank.ts";
 
 // Expected values were produced by the pre-rewrite importer; changing any of them
 // changes the import IDs YNAB already holds.
 
 test("Rogers numbers repeated amount and date pairs in the order read", () => {
   const rogersAccount = accountId("1111222233334444");
-  const snapshot = readRogers(
-    { accountDetail: { accountId: "1111222233334444" } },
+  const snapshot = postedSnapshot(
+    rogersAccount,
     {
       activitySummary: {
         totalCount: 4,
@@ -44,7 +42,6 @@ test("Rogers numbers repeated amount and date pairs in the order read", () => {
         ],
       },
     },
-    rogersAccount,
   );
   assert.deepEqual(
     snapshot.accounts[0]!.transactions.map((row) => row.importId),

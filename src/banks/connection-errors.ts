@@ -31,7 +31,11 @@ export function throttled(retryAfter: string | null | undefined) {
   );
 }
 
-export function incomplete(): never {
+// The detail goes to the server log only; it must not contain account data.
+export function incomplete(detail?: string): never {
+  if (detail) {
+    console.error(JSON.stringify({ event: "bank_data_incomplete", detail }));
+  }
   throw new ConnectionError(
     "incomplete",
     "The bank returned incomplete or unexpected account information.",
