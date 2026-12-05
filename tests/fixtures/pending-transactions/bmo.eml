@@ -1,0 +1,27 @@
+Return-Path: <bounce@bmo.com>
+Received: from mail.example.invalid by inbound-smtp.us-east-1.amazonaws.com with SMTP id bmo-0001@mail.bmo.com
+X-SES-Spam-Verdict: PASS
+X-SES-Virus-Verdict: PASS
+Authentication-Results: amazonses.com;
+ spf=pass (spf=pass) smtp.mailfrom=bounce@bmo.com;
+ dkim=pass header.i=@bmo.com;
+ dmarc=pass header.from=bmo.com;
+From: BMO Alerts <alerts@bmo.com>
+To: purchases@inbox.example.invalid
+Subject: BMO Credit Card Purchase Alert
+Date: Mon, 09 Nov 2026 02:30:00 +0000
+Message-ID: <bmo-0001@mail.bmo.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+PHRhYmxlIHdpZHRoPSI2MDAiIGNlbGxwYWRkaW5nPSIwIiBjZWxsc3BhY2lu
+Zz0iMCI+Cjx0cj48dGQ+PGgxIHN0eWxlPSJmb250LXNpemU6MjBweCI+WW91ciBwdXJjaGFzZSB3
+YXMgYXBwcm92ZWQ8L2gxPjwvdGQ+PC90cj4KPHRyPjx0ZD48dGFibGU+Cjx0cj48dGQ+QW1vdW50
+OjwvdGQ+PHRkPjxzdHJvbmc+JDE4LjU0PC9zdHJvbmc+PC90ZD48L3RyPgo8dHI+PHRkPkNyZWRp
+dCBjYXJkOjwvdGQ+PHRkPkVuZGluZyBpbiA0MzIxPC90ZD48L3RyPgo8dHI+PHRkPkF0OjwvdGQ+
+PHRkPlNRICpDT1JORVIgQ0FGRTwvdGQ+PC90cj4KPC90YWJsZT48L3RkPjwvdHI+Cjx0cj48dGQ+
+PGEgaHJlZj0iaHR0cHM6Ly93d3cuYm1vLmNvbS8iPlNpZ24gaW48L2E+IHRvIHJldmlldyB5b3Vy
+IHVwZGF0ZWQgYmFsYW5jZS48L3RkPjwvdHI+Cjx0cj48dGQgc3R5bGU9ImZvbnQtc2l6ZToxMXB4
+Ij5UaGlzIGlzIGFuIGF1dG9tYXRlZCBtZXNzYWdlLiBQbGVhc2UgZG8gbm90IHJlcGx5LjwvdGQ+
+PC90cj4KPC90YWJsZT48L2JvZHk+PC9odG1sPg==
