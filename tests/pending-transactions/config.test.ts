@@ -18,8 +18,7 @@ function load(email: unknown[]) {
     banks: { "eq-bank": { alertAccountId: "eq-card" } },
   });
   process.env.MAIL_HANDOFF_AT = "2026-11-09T02:00:30Z";
-  process.env.OPENAI_API_KEY = "test-key";
-  process.env.OPENAI_MODEL = "test-model";
+  process.env.AI_API_KEY = "test-key";
   return loadConfig().config;
 }
 
@@ -41,4 +40,12 @@ test("an unreadable PURCHASE_CONFIG is reported without quoting it", () => {
   process.env.PURCHASE_CONFIG = "{secret";
   assert.throws(() => loadConfig(), (error: Error) =>
     error.message === "PURCHASE_CONFIG is not valid JSON");
+});
+
+test("the mail service needs AI_API_KEY; the model has a default", () => {
+  load([row]);
+  delete process.env.AI_API_KEY;
+  assert.throws(() => loadConfig(), /AI_API_KEY is required/);
+  process.env.AI_API_KEY = "test-key";
+  assert.equal(loadConfig().model.name, "google/gemini-3.8-flash");
 });

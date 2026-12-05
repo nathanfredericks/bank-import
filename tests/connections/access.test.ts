@@ -1,11 +1,11 @@
-// Tests for who may open update mode and the page headers.
+// Tests for who may open the connections page and the page headers.
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   authorized,
   pageHeaders,
   upgradeAllowed,
-} from "../../src/update-mode/access.ts";
+} from "../../src/connections/access.ts";
 
 const origin = "https://import.example.ts.net";
 const owner = "owner@example.com";

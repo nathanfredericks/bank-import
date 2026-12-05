@@ -1,5 +1,5 @@
-// The banks we sync, their display names, and which ones the update mode page can start.
-// The update mode page bundles this file, so it must not import anything.
+// The banks we sync, their display names, and which ones the connections page can start.
+// The connections page bundles this file, so it must not import anything.
 export const bankIds = [
   "bmo",
   "rogers-bank",

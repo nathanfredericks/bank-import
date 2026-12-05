@@ -35,12 +35,12 @@ export abstract class Bank {
     return this.flow.signal;
   }
 
-  // Shows a short status line on the update mode page.
+  // Shows a short status line on the connections page.
   protected progress(text: string) {
     this.flow.progress(text);
   }
 
-  // Tells the update mode page the bank accepted the login. Cancel stops working after this.
+  // Tells the connections page the bank accepted the login. Cancel stops working after this.
   protected connected() {
     this.flow.connected();
     this.isConnected = true;

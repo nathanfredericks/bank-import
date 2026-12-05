@@ -11,7 +11,7 @@ import type { ParsedMail } from "mailparser";
 import type { PendingTransaction } from "../shared/sync-result.ts";
 import { parseEmail, type Alert, type IssueBank } from "./read-alert.ts";
 
-// An email the owner should look at, shown on the update mode page.
+// An email the owner should look at, shown on the connections page.
 export type Issue = { bank: IssueBank };
 type Outcome = "written" | "duplicate" | "held" | "ignored";
 type Scan = {

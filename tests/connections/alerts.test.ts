@@ -1,4 +1,4 @@
-// Tests for "a connection needs update mode" notices: at most one a day, and none lost.
+// Tests for "a connection needs attention on the connections page" notices: at most one a day, and none lost.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { shortTempDir } from "../helpers/services.ts";
 process.env.NOTIFICATIONS_ENABLED = "true";
 process.env.PUSHOVER_TOKEN = "token";
 process.env.PUSHOVER_USER = "user";
-const { ConnectionAlerts } = await import("../../src/update-mode/alerts.ts");
+const { ConnectionAlerts } = await import("../../src/connections/alerts.ts");
 
 const origin = "https://import.example.ts.net";
 const HOUR = 3_600_000;

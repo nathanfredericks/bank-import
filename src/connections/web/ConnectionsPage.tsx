@@ -1,4 +1,4 @@
-// The update mode page: each connection's status, MFA method and code prompts, and Start buttons.
+// The connections page: each connection's status, MFA method and code prompts, and Start buttons.
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import {
   Alert,
@@ -101,7 +101,7 @@ function headingFor(state: Status | undefined, opening: boolean) {
   return (state && phaseHeadings[state.phase]) ?? "Connecting";
 }
 
-function UpdateModePage() {
+function ConnectionsPage() {
   const [bank, select] = useState<BankId | undefined>(selectedBank);
   const [states, setStates] = useState<Partial<Record<BankId, Status>>>({});
   const [pendingStatus, setPendingStatus] = useState<PendingTransactionStatus>();
@@ -128,7 +128,7 @@ function UpdateModePage() {
       ws.current = link;
       link.onmessage = (event) => {
         if (stopped || ws.current !== link) return;
-        // The update mode server sends each bank's status plus the purchase-mail status.
+        // The connections server sends each bank's status plus the purchase-mail status.
         const message: Partial<Record<BankId, Status>> & {
           purchase?: PendingTransactionStatus;
         } = JSON.parse(event.data);
@@ -437,4 +437,4 @@ function UpdateModePage() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<UpdateModePage />);
+createRoot(document.getElementById("root")!).render(<ConnectionsPage />);

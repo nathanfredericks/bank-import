@@ -9,6 +9,7 @@ export const model: Model = {
   key: "test-key",
   name: "test-model",
   baseUrl: "https://model.test/v1",
+  reasoningEffort: "medium",
 };
 
 export function testConfig(): Config {

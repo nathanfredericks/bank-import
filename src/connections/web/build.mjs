@@ -1,10 +1,10 @@
-// Bundles the update mode page into one self-contained index.html that the update mode server serves.
+// Bundles the connections page into one self-contained index.html that the connections server serves.
 import { build } from "esbuild";
 import { writeFile } from "node:fs/promises";
 
 {
   const result = await build({
-    entryPoints: ["UpdateModePage.tsx"],
+    entryPoints: ["ConnectionsPage.tsx"],
     bundle: true,
     write: false,
     minify: true,

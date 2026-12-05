@@ -52,16 +52,16 @@ const env = {
   YNAB_EQ_CUTOFF_DATE: date,
   YNAB_TANGERINE_CUTOFF_DATE: date,
   YNAB_AMEX_CUTOFF_DATE: date,
-  OPENAI_BASE_URL: "https://model.invalid/v1",
-  OPENAI_MODEL: "fixture",
-  OPENAI_API_KEY: "fixture",
+  AI_BASE_URL: "https://model.invalid/v1",
+  AI_MODEL: "fixture",
+  AI_API_KEY: "fixture",
   YNAB_ACCOUNT_MAP: JSON.stringify(
     Object.fromEntries(
       ["bmo", "nbdb", "questrade", "eq-bank", "tangerine", "amex"].map((bank) => [bank, { [source]: "target" }]),
     ),
   ),
 };
-const withoutModel = { ...env, OPENAI_API_KEY: undefined, OPENAI_MODEL: undefined };
+const withoutModel = { ...env, AI_API_KEY: undefined };
 
 type Body = Record<string, unknown>;
 function setup(t: TestContext) {

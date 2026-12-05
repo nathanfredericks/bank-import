@@ -1,10 +1,10 @@
 FROM node:24.22.1-bookworm-slim AS ui
 WORKDIR /build
-COPY src/update-mode/web/package*.json src/update-mode/web/
-RUN cd src/update-mode/web && npm ci
-COPY src/update-mode/web/ src/update-mode/web/
+COPY src/connections/web/package*.json src/connections/web/
+RUN cd src/connections/web && npm ci
+COPY src/connections/web/ src/connections/web/
 COPY src/shared/banks.ts src/shared/connection-status.ts src/shared/
-RUN cd src/update-mode/web && npm run typecheck && npm run build
+RUN cd src/connections/web && npm run typecheck && npm run build
 
 FROM node:24.22.1-bookworm-slim
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
@@ -20,7 +20,7 @@ RUN npm ci --omit=dev \
     && rm -f /tmp/google-chrome.deb \
     && rm -rf /var/lib/apt/lists/*
 COPY src/ src/
-COPY --from=ui /build/src/update-mode/web/index.html src/update-mode/web/index.html
+COPY --from=ui /build/src/connections/web/index.html src/connections/web/index.html
 RUN mkdir -p /state /run/bank-import && for role in bmo rogers-bank eq-bank nbdb questrade tangerine amex; do mkdir -p "/run/bank-import/$role" "/run/bank-import/writer-$role"; done && mkdir -p /run/bank-import/mail-status /run/bank-import/writer-purchase && chown -R node:node /state /run/bank-import
 USER node
-CMD ["node","src/update-mode/server.ts"]
+CMD ["node","src/connections/server.ts"]

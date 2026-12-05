@@ -1,4 +1,4 @@
-// Entry point for update mode: serves the private page and relays WebSocket messages to each connection.
+// Entry point for the connections page: serves the private page and relays WebSocket messages to each connection.
 import { createHash } from "node:crypto";
 import { readFileSync, watch } from "node:fs";
 import { createServer } from "node:http";
@@ -175,8 +175,8 @@ const hourly = setInterval(
   () => alerts.sendPending().catch(reportAlertFailure),
   3_600_000,
 );
-// Tests set UPDATE_MODE_PORT to a free port.
-server.listen(Number(process.env.UPDATE_MODE_PORT ?? 41874), "127.0.0.1");
+// Tests set CONNECTIONS_PORT to a free port.
+server.listen(Number(process.env.CONNECTIONS_PORT ?? 41874), "127.0.0.1");
 
 function stop() {
   stopping = true;

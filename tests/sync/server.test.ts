@@ -1,6 +1,6 @@
 // Black-box tests for a bank's sync service, using Questrade (API-only, so no browser):
 // real process and sockets, a stand-in YNAB service socket, and a fake Questrade API over fetch.
-// They check only what the update mode page and the YNAB service can see, so they hold across the refactor.
+// They check only what the connections page and the YNAB service can see, so they hold across the refactor.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -197,5 +197,5 @@ test("Questrade sync service", async (t) => {
     assert.deepEqual(replies.map((reply) => reply.status), [404, 404]);
   });
 
-  // Malformed commands are rejected by the update mode server (tests/update-mode/server.test.ts).
+  // Malformed commands are rejected by the connections server (tests/connections/server.test.ts).
 });

@@ -1,4 +1,4 @@
-// Pushover notices when a connection needs update mode: a code during a scheduled sync, or a login problem.
+// Pushover notices when a connection needs attention on the connections page: a code during a scheduled sync, or a login problem.
 import { z } from "zod";
 import { bankIds, bankLabels, type BankId } from "../shared/banks.ts";
 import type { Status } from "../shared/connection-status.ts";

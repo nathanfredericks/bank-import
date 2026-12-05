@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import type { Model } from "../../src/shared/ai.ts";
 import { cleanMerchant, matchPayees, payeeCandidates } from "../../src/ynab/payee-matching.ts";
 
-const model: Model = { key: "fixture", name: "fixture-model", baseUrl: "https://model.invalid/v1" };
+const model: Model = { key: "fixture", name: "fixture-model", baseUrl: "https://model.invalid/v1", reasoningEffort: "medium" };
 
 type Prompt = { instructions: string; input: string; store?: boolean };
 

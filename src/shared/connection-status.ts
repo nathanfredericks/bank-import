@@ -1,5 +1,5 @@
-// A connection's status and the commands the update mode page sends it.
-// The update mode page bundles this file, so it imports only types.
+// A connection's status and the commands the connections page sends it.
+// The connections page bundles this file, so it imports only types.
 import type { BankId } from "./banks.ts";
 
 // Persisted in status.json; keep these strings.

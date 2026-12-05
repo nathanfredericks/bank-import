@@ -1,4 +1,4 @@
-// Who may open update mode: the owner's Tailscale login, the public Host and Origin, and the page CSP.
+// Who may open the connections page: the owner's Tailscale login, the public Host and Origin, and the page CSP.
 import type { IncomingHttpHeaders } from "node:http";
 
 /** Only the owner's Tailscale identity, reaching the public host name, may open the page. */

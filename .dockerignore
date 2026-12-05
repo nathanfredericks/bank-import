@@ -3,5 +3,5 @@
 !package-lock.json
 !src/
 !src/**
-src/update-mode/web/node_modules/
-src/update-mode/web/index.html
+src/connections/web/node_modules/
+src/connections/web/index.html

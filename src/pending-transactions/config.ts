@@ -52,7 +52,7 @@ export function loadConfig(): { config: Config; model: Model } {
     .filter(Boolean);
 
   const model = modelFromEnv(process.env);
-  if (!model) throw new Error("OPENAI_API_KEY and OPENAI_MODEL are required");
+  if (!model) throw new Error("AI_API_KEY is required");
 
   return { config: { ...source, handoffAt, paymentProcessors }, model };
 }

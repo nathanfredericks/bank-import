@@ -18,6 +18,6 @@
     "tests"
   ],
   "exclude": [
-    "src/update-mode/web"
+    "src/connections/web"
   ]
 }

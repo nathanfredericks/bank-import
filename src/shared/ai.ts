@@ -1,15 +1,27 @@
 // Asks an OpenAI-compatible model (OpenAI or OpenRouter) for a JSON answer that follows a schema.
 import { z } from "zod";
 
-export type Model = { key: string; name: string; baseUrl: string };
+export const reasoningEfforts = ["minimal", "low", "medium", "high"] as const;
+export type ReasoningEffort = (typeof reasoningEfforts)[number];
 
-// Reads OPENAI_API_KEY, OPENAI_MODEL and OPENAI_BASE_URL. Without a key and model, AI is off.
+export type Model = {
+  key: string;
+  name: string;
+  baseUrl: string;
+  reasoningEffort: ReasoningEffort;
+};
+
+// Reads AI_API_KEY, AI_MODEL, AI_REASONING_EFFORT and AI_BASE_URL. Without a key, AI is off.
+// The defaults send requests to OpenRouter's google/gemini-3.8-flash with medium reasoning.
 export function modelFromEnv(env: NodeJS.ProcessEnv): Model | undefined {
-  if (!env.OPENAI_API_KEY || !env.OPENAI_MODEL) return undefined;
+  if (!env.AI_API_KEY) return undefined;
   return {
-    key: env.OPENAI_API_KEY,
-    name: env.OPENAI_MODEL,
-    baseUrl: env.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
+    key: env.AI_API_KEY,
+    name: env.AI_MODEL || "google/gemini-3.8-flash",
+    baseUrl: env.AI_BASE_URL || "https://openrouter.ai/api/v1",
+    reasoningEffort: z
+      .enum(reasoningEfforts, { error: "AI_REASONING_EFFORT must be minimal, low, medium or high" })
+      .parse(env.AI_REASONING_EFFORT || "medium"),
   };
 }
 
@@ -72,9 +84,11 @@ export async function askModel<T>(
           schema: request.jsonSchema,
         },
       },
-      // Don't let the provider keep or train on what we send.
+      reasoning: { effort: model.reasoningEffort },
+      // Don't let the provider keep or train on what we send. On OpenRouter, only route to
+      // providers that support every parameter, don't collect data and retain nothing (ZDR).
       ...(url.hostname === "openrouter.ai"
-        ? { provider: { data_collection: "deny" } }
+        ? { provider: { require_parameters: true, data_collection: "deny", zdr: true } }
         : { store: false }),
     }),
   });

@@ -102,7 +102,7 @@ function readSavedStatus() {
   }
 }
 
-// Saves each status and sends it to every open update mode connection.
+// Saves each status and sends it to every open connections page.
 function publish(status: Status) {
   writeJson(statusFile, status);
   const data = JSON.stringify(status);
@@ -118,7 +118,7 @@ const attempt = new Attempt({
   saved: readSavedStatus(),
 });
 
-// The update mode server has already checked each command; only it can reach this socket.
+// The connections server has already checked each command; only it can reach this socket.
 function receiveCommand(ws: WebSocket, raw: RawData) {
   try {
     attempt.command(JSON.parse(raw.toString()) as Command);

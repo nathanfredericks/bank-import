@@ -1,5 +1,5 @@
 // Read-only check: prints what one saved .eml alert would become. Never posts or tags anything.
-// Usage: node src/pending-transactions/check-email.ts <file.eml>  (needs PURCHASE_CONFIG and OPENAI_*)
+// Usage: node src/pending-transactions/check-email.ts <file.eml>  (needs PURCHASE_CONFIG and AI_API_KEY)
 import { readFileSync } from "node:fs";
 import { loadConfig } from "./config.ts";
 import { parseEmail, readAlert } from "./read-alert.ts";

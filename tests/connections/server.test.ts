@@ -1,4 +1,4 @@
-// Black-box tests for the update mode server: a real process, a stand-in sync container on its
+// Black-box tests for the connections server: a real process, a stand-in sync container on its
 // unix socket, and requests made the way Tailscale Serve and the page make them.
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -51,9 +51,9 @@ function get(port: number, headers: Record<string, string>) {
   );
 }
 
-test("update mode server", async (t) => {
+test("connections server", async (t) => {
   // The server reads the built page at startup; use a stand-in when it hasn't been built.
-  const page = join(repoRoot, "src/update-mode/web/index.html");
+  const page = join(repoRoot, "src/connections/web/index.html");
   if (!existsSync(page)) {
     writeFileSync(page, "<html><script>void 0</script></html>");
     t.after(() => rmSync(page));
@@ -89,12 +89,12 @@ test("update mode server", async (t) => {
   });
 
   const port = await freePort();
-  const service = startService(t, "src/update-mode/server.ts", {
+  const service = startService(t, "src/connections/server.ts", {
     BANK_IMPORT_RUN_DIR: runDir,
     STATE_DIR: join(dir, "state"),
     PUBLIC_ORIGIN: origin,
     TAILSCALE_OWNER: owner,
-    UPDATE_MODE_PORT: String(port),
+    CONNECTIONS_PORT: String(port),
   });
   const deadline = Date.now() + 15_000;
   for (;;) {

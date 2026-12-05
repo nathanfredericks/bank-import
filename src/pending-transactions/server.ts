@@ -20,7 +20,7 @@ const { config, model } = loadConfig();
 const statusPath = join(PENDING_STATUS_DIR, PENDING_STATUS_FILE);
 let published: string | undefined;
 
-// The update mode page shows these; it accepts at most 8.
+// The connections page shows these; it accepts at most 8.
 function publishIssues(issues: Issue[]) {
   const status = { issues: issues.slice(0, 8) };
   const json = JSON.stringify(status);
