@@ -1,0 +1,35 @@
+Return-Path: <bounce@rogersbank.com>
+Received: from mail.example.invalid by inbound-smtp.us-east-1.amazonaws.com with SMTP id rogers-0001@rogersbank.com
+X-SES-Spam-Verdict: PASS
+X-SES-Virus-Verdict: PASS
+Authentication-Results: amazonses.com;
+ spf=pass (spf=pass) smtp.mailfrom=bounce@rogersbank.com;
+ dkim=pass header.i=@rogersbank.com;
+ dmarc=pass header.from=rogersbank.com;
+From: Rogers Bank <notifications@rogersbank.com>
+To: purchases@inbox.example.invalid
+Subject: Purchase Notification
+Date: Mon, 09 Nov 2026 02:30:00 +0000
+Message-ID: <rogers-0001@rogersbank.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="part"
+
+--part
+Content-Type: text/plain; charset=utf-8
+
+A purchase of $1,124.94 on Nov 07, 2026 on your credit card ending in 1234.
+Details: PAYPAL *EXAMPLE STORE, INC.
+
+--part
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWw+PGh0bWw+PGJvZHkgc3R5bGU9ImZvbnQtZmFtaWx5OkFyaWFsIj4KPGRp
+diBzdHlsZT0ibWF4LXdpZHRoOjYwMHB4Ij4KPHA+SGVsbG8sPC9wPgo8cD5BIHB1cmNoYXNlIG9m
+IDxiPiQxLDEyNC45NDwvYj4gb24gTm92IDA3LCAyMDI2IG9uIHlvdXIgY3JlZGl0IGNhcmQgZW5k
+aW5nIGluIDEyMzQuPC9wPgo8cD5EZXRhaWxzOiA8Yj5QQVlQQUwgKkVYQU1QTEUgU1RPUkUsIElO
+Qy48L2I+PC9wPgo8cD5JZiB5b3UgZG9uJ3QgcmVjb2duaXplIHRoaXMgdHJhbnNhY3Rpb24sIGNh
+bGwgdXMgYXQgdGhlIG51bWJlciBvbiB0aGUgYmFjayBvZiB5b3VyIGNhcmQuPC9wPgo8cD48YSBo
+cmVmPSJodHRwczovL3d3dy5yb2dlcnNiYW5rLmNvbS8iPnJvZ2Vyc2JhbmsuY29tPC9hPjwvcD4K
+PC9kaXY+PC9ib2R5PjwvaHRtbD4=
+--part--

@@ -1,0 +1,23 @@
+Return-Path: <bounce@eqbank.ca>
+Received: from mail.example.invalid by inbound-smtp.us-east-1.amazonaws.com with SMTP id eq-0001@eqbank.ca
+X-SES-Spam-Verdict: PASS
+X-SES-Virus-Verdict: PASS
+Authentication-Results: amazonses.com;
+ spf=pass (spf=pass) smtp.mailfrom=bounce@eqbank.ca;
+ dkim=pass header.i=@eqbank.ca;
+ dmarc=pass header.from=eqbank.ca;
+From: EQ Bank <alert@eqbank.ca>
+To: purchases@inbox.example.invalid
+Subject: Purchase made on your EQ Bank Card
+Date: Mon, 09 Nov 2026 02:30:00 +0000
+Message-ID: <eq-0001@eqbank.ca>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body><table><tr><td>
+<p>Hi there,</p>
+<p>A $12.34 purchase has been made on your EQ Bank Card.</p>
+<p>If you didn't make this purchase, please lock your card in the EQ Bank app and contact us.</p>
+<p>EQ Bank</p>
+</td></tr></table></body></html>

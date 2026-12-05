@@ -1,92 +1,78 @@
-// Entry point for pending transactions: scans purchase alert emails and sends them to YNAB import.
+// Entry point: every 10 s, turns new purchase alert emails into pending YNAB transactions and sends a notice.
 import { S3Client } from "@aws-sdk/client-s3";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { required } from "../shared/env.ts";
 import { bankLabels } from "../shared/banks.ts";
+import { notificationsEnabled, notify } from "../shared/notify.ts";
 import {
-  postLocal,
+  postJson,
   PURCHASE_STATUS_DIR,
   PURCHASE_STATUS_FILE,
   socket,
 } from "../shared/sockets.ts";
-import { notificationsEnabled, notify } from "../shared/notify.ts";
-import {
-  purchaseScanner,
-  purchaseSource,
-  type PurchaseScan,
-} from "./inbox.ts";
 import { writeJson } from "../shared/state.ts";
+import type { PendingReply, PendingTransaction } from "../shared/sync-result.ts";
+import { loadConfig } from "./config.ts";
+import { inbox, type Issue } from "./inbox.ts";
+import { readAlert } from "./read-alert.ts";
 
-function loadConfig() {
-  try {
-    const source = purchaseSource.parse(
-      JSON.parse(required("PURCHASE_CONFIG")),
-    );
-    const config = {
-      ...source,
-      receivedSince: new Date(required("MAIL_HANDOFF_AT")),
-    };
-    if (!Number.isFinite(config.receivedSince.getTime()))
-      throw new Error("Invalid purchase handoff time");
-    return config;
-  } catch {
-    throw new Error("Purchase mail configuration is invalid.");
-  }
-}
-const config = loadConfig();
-const client = new S3Client({});
+const { config, model } = loadConfig();
 const statusPath = join(PURCHASE_STATUS_DIR, PURCHASE_STATUS_FILE);
 let published: string | undefined;
-function publishStatus(issues: PurchaseScan["issues"]) {
-  // The update mode server accepts at most 8 issues.
+
+// The update mode page shows these; it accepts at most 8.
+function publishIssues(issues: Issue[]) {
   const status = { issues: issues.slice(0, 8) };
   const json = JSON.stringify(status);
-  if (json !== published) {
-    writeJson(statusPath, status);
-    published = json;
-  }
+  if (json === published) return;
+  writeJson(statusPath, status);
+  published = json;
 }
-let lastFailure: string | undefined;
-let stopping = false;
-process.once("SIGTERM", () => {
-  stopping = true;
-});
-process.once("SIGINT", () => {
-  stopping = true;
-});
-const scan = purchaseScanner(config, client, async (p) => {
-  await postLocal(socket("writer-purchase"), "/pending", p);
+
+async function createPending(transaction: PendingTransaction) {
+  const reply = await postJson<PendingReply>(
+    socket("writer-purchase"),
+    "/pending",
+    transaction,
+  );
   if (!notificationsEnabled()) return;
+  const bank = bankLabels[transaction.bank];
+  const payee = reply?.payeeName ?? transaction.merchant ?? bank;
+  const amount = new Intl.NumberFormat("en-CA", {
+    style: "currency",
+    currency: "CAD",
+  }).format(-transaction.amountMilliunits / 1000);
   try {
-    const label = bankLabels[p.bank];
-    const amount = new Intl.NumberFormat("en-CA", {
-      style: "currency",
-      currency: "CAD",
-    }).format(-p.amountMilliunits / 1000);
     await notify({
-      title: label + " purchase approved",
-      message:
-        amount +
-        (p.descriptor ? " at " + p.descriptor : "") +
-        " on your " +
-        label +
-        " card.",
+      title: bank + " purchase approved",
+      message: amount + " at " + payee + " on your " + bank + " card.",
       url: "ynab://",
       urlTitle: "Open YNAB",
     });
   } catch {
     console.error("Purchase notification could not be confirmed.");
   }
-});
-const consumptionEnabled = process.env.MAIL_CONSUMPTION_ENABLED === "true";
+}
+
+let stopping = false;
+process.once("SIGTERM", () => (stopping = true));
+process.once("SIGINT", () => (stopping = true));
+
+const scan = inbox(
+  config,
+  new S3Client({}),
+  (email) => readAlert(email, config, model),
+  createPending,
+);
+const enabled = process.env.MAIL_CONSUMPTION_ENABLED === "true";
+let lastFailure: string | undefined;
 while (!stopping) {
-  if (consumptionEnabled) {
+  if (enabled) {
     try {
       const { counts, issues } = await scan();
-      if (counts.written || counts.held || counts.oversized)
+      if (counts.written || counts.held || counts.oversized || counts.retried)
         console.log(JSON.stringify(counts));
-      publishStatus(issues);
+      publishIssues(issues);
       lastFailure = undefined;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
