@@ -35,15 +35,17 @@ const accountMap = {
 
 // What a bank's sync sends to /snapshot, and what the mail service sends to /pending.
 // These two shapes are the only request formats the tests know.
-function snapshotBody(bank: string, syncResult: unknown) {
-  return JSON.stringify({ bank, snapshot: syncResult });
+// The body is the sync result itself; the socket says which bank sent it.
+function snapshotBody(_bank: string, syncResult: unknown) {
+  return JSON.stringify(syncResult);
 }
-function pendingBody(pending: Record<string, unknown>) {
-  return JSON.stringify(pending);
+// The merchant as written in the alert travels as `merchant`.
+function pendingBody({ descriptor, ...pending }: Record<string, unknown>) {
+  return JSON.stringify(descriptor === undefined ? pending : { ...pending, merchant: descriptor });
 }
-// How the writer says "checked, but YNAB writes are off".
+// How the writer says "checked, but YNAB writes are off": 200 {"preview": true}.
 function isPreview(reply: Reply) {
-  return reply.headers["x-import-mode"] === "preview";
+  return reply.status === 200 && JSON.parse(reply.body).preview === true;
 }
 
 const bmoSync = {
