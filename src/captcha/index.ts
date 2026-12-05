@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Page, Route } from "playwright";
-import { ReaderError } from "../flow.ts";
+import { ConnectionError } from "../banks/connection-errors.ts";
 import {
   CaptchaClient,
   CaptchaError,
@@ -13,11 +13,7 @@ import {
   type CaptchaChallenge,
   type PageFacts,
 } from "./detect.ts";
-import {
-  applyVisibleToken,
-  rewriteBody,
-  rewriteHeaders,
-} from "./inject.ts";
+import { applyVisibleToken, rewriteBody, rewriteHeaders } from "./inject.ts";
 
 export type CaptchaSolution = {
   challenge: CaptchaChallenge;
@@ -33,7 +29,7 @@ export type CaptchaOptions = {
 
 export function captchaBlocked(error: unknown): never {
   if (error instanceof CaptchaError) {
-    throw new ReaderError("blocked", error.message);
+    throw new ConnectionError("blocked", error.message);
   }
   throw error;
 }

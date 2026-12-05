@@ -9,12 +9,12 @@ Reads balances and posted transactions from BMO, Rogers Bank, EQ Bank, NBDB, Tan
 | BMO | Ofelia, `0 0 */4 * * *` | 90-day window |
 | Rogers Bank | Ofelia, `0 0 */4 * * *` | 10-day window |
 | NBDB | Ofelia, `0 0 17 * * MON-FRI` | |
-| Questrade | Ofelia, hourly; `src/tick.ts` runs it only at 16:00 New York on weekdays | Refreshes its token on every run |
+| Questrade | Ofelia, hourly; `src/sync/scheduled-sync.ts` runs it only at 16:00 New York on weekdays | Refreshes its token on every run |
 | EQ Bank | Owner page only | 90-day window; `YNAB_EQ_CUTOFF_DATE` |
 | Tangerine | Owner page only; Compose profile `tangerine` | `TANGERINE_START_DATE`; `YNAB_TANGERINE_CUTOFF_DATE` |
 | American Express | Owner page only; Compose profile `amex` | `AMEX_START_DATE`; `YNAB_AMEX_CUTOFF_DATE` |
 
-Ofelia is not part of `compose.yaml`; it reads the labels. They are enabled only when `SCHEDULES_ENABLED=true`. Each job runs `node src/tick.ts <bank>`, which posts `/schedule` to that bank's reader.
+Ofelia is not part of `compose.yaml`; it reads the labels. They are enabled only when `SCHEDULES_ENABLED=true`. Each job runs `node src/sync/scheduled-sync.ts <bank>`, which posts `/schedule` to that bank's reader.
 
 Start dates are inclusive and must be reached by the history the bank returns, or the read fails. Cutoff dates are inclusive: the writer skips rows on or before them.
 
@@ -22,7 +22,7 @@ CAPTCHA handling and the per-bank bot-protection evidence are recorded in [2Capt
 
 ## Owner page
 
-The `owner` service (`src/gateway.ts`) listens on `127.0.0.1:41874`, host network. It serves a page only when the `Tailscale-User-Login` header equals `TAILSCALE_OWNER` and the `Host` header matches `PUBLIC_ORIGIN`; the websocket also needs that `Origin`. Put Tailscale Serve in front of it.
+The `owner` service (`src/update-mode/server.ts`) listens on `127.0.0.1:41874`, host network. It serves a page only when the `Tailscale-User-Login` header equals `TAILSCALE_OWNER` and the `Host` header matches `PUBLIC_ORIGIN`; the websocket also needs that `Origin`. Put Tailscale Serve in front of it.
 
 A reader that needs a verification method or code asks for it on the page. The code goes to the reader over its socket and stays in memory. Scheduled runs that stop for a method or code, and failures with problem `credentials` or `blocked`, are marked once per bank until that bank succeeds. When `NOTIFICATIONS_ENABLED=true`, a Pushover notice for them goes out at most once a day across all banks.
 
@@ -31,9 +31,9 @@ A reader that needs a verification method or code asks for it on the page. The c
 Each service is one `compose.yaml` entry. Services talk over unix sockets in named volumes under `/run/bank-import`.
 
 - `owner`: the page above. Mounts every reader's socket volume read-only.
-- `bmo`, `rogers-bank`, `eq-bank`, `nbdb`, `tangerine`, `amex`, `questrade`: `src/reader-service.ts` for one `BANK_ID`. Each has its own `/state` volume (browser profile in `/state/profile`). The browser readers use `browser-seccomp.json` and 512 MB shared memory, with Rebrowser Playwright. `bmo`, `eq-bank`, `nbdb`, `tangerine` and `amex` drive Google Chrome through the Compose `chrome` anchor; `rogers-bank` uses the Chromium that Playwright installs and has no proxy.
-- `writer`: `src/writer-service.ts`. One socket per bank plus `purchase`. It checks the whole snapshot before posting to YNAB. With `YNAB_WRITE_ENABLED` not `true` it only logs a preview.
-- `mail` (profile `mail`): `src/mail-service.ts` reads purchase emails from S3 and sends them to the writer. It does nothing until `MAIL_CONSUMPTION_ENABLED=true`. It publishes issues for the owner page through the `purchase-status` volume, which the owner mounts read-only.
+- `bmo`, `rogers-bank`, `eq-bank`, `nbdb`, `tangerine`, `amex`, `questrade`: `src/sync/server.ts` for one `BANK_ID`. Each has its own `/state` volume (browser profile in `/state/profile`). The browser readers use `browser-seccomp.json` and 512 MB shared memory, with Rebrowser Playwright. `bmo`, `eq-bank`, `nbdb`, `tangerine` and `amex` drive Google Chrome through the Compose `chrome` anchor; `rogers-bank` uses the Chromium that Playwright installs and has no proxy.
+- `writer`: `src/ynab/server.ts`. One socket per bank plus `purchase`. It checks the whole snapshot before posting to YNAB. With `YNAB_WRITE_ENABLED` not `true` it only logs a preview.
+- `mail` (profile `mail`): `src/pending-transactions/server.ts` reads purchase emails from S3 and sends them to the writer. It does nothing until `MAIL_CONSUMPTION_ENABLED=true`. It publishes issues for the owner page through the `purchase-status` volume, which the owner mounts read-only.
 
 Keep the `*-state` volumes when recreating containers.
 
@@ -73,7 +73,7 @@ docker compose up -d
 docker compose --profile tangerine --profile amex --profile mail up -d
 ```
 
-The image runs `src/gateway.ts` unless Compose sets a command.
+The image runs `src/update-mode/server.ts` unless Compose sets a command.
 
 ## Development
 
@@ -81,7 +81,7 @@ Node 24.22.1 (`.node-version`).
 
 ```
 npm ci && npm run typecheck && npm test
-cd review && npm ci && npm run typecheck && npm run build
+cd src/update-mode/web && npm ci && npm run typecheck && npm run build
 ```
 
-`review/` builds the owner page, `review/live.html`, which the image serves.
+`src/update-mode/web/` builds the owner page, `src/update-mode/web/index.html`, which the image serves.

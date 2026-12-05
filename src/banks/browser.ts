@@ -2,10 +2,10 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { chromium, type BrowserContext, type Page } from "playwright";
-import { required } from "../env.ts";
-import type { BankId } from "../flow.ts";
+import { required } from "../shared/env.ts";
+import type { BankId } from "../shared/banks.ts";
 import { BankReadError } from "./Bank.ts";
-import { halifaxTimeZone } from "./dates.ts";
+import { halifaxTimeZone } from "../shared/dates.ts";
 
 const profileDir = required("PROFILE_DIR");
 const xDisplay = process.env.DISPLAY;

@@ -1,60 +1,18 @@
 import type { Frame, Locator, Page, Request, Response } from "playwright";
+import { bankLabels, type BankId } from "../shared/banks.ts";
 import {
-  bankLabels,
-  ReaderError,
-  type BankId,
-  type ReaderFlow,
-} from "../flow.ts";
+  checkStatus,
+  ConnectionError,
+  incomplete,
+} from "./connection-errors.ts";
+import type { ReaderFlow } from "../sync/attempt.ts";
 import { visible } from "./locators.ts";
-import { throttled } from "./throttle.ts";
 
 const username = process.env.BANK_USERNAME;
 const password = process.env.BANK_PASSWORD;
 
 // Time a bank's app gets to restore a saved session before its login form is treated as real.
 export const sessionRestoreWait = 3_000;
-
-export function incomplete(): never {
-  throw new ReaderError(
-    "incomplete",
-    "The bank returned incomplete or unexpected account information.",
-  );
-}
-
-export function ownerActionRequired(bank: BankId): never {
-  throw new ReaderError(
-    "blocked",
-    bankLabels[bank] +
-      " requires owner action before this import can continue.",
-  );
-}
-
-export function unexpectedPage(bank: BankId): never {
-  throw new ReaderError(
-    "unavailable",
-    bankLabels[bank] + " did not present the expected banking controls.",
-  );
-}
-
-export function checkStatus(
-  status: number,
-  retryAfter?: string,
-  signingIn = false,
-) {
-  if (status >= 200 && status < 300) return;
-  if (status === 429) throw throttled(retryAfter);
-  if (status === 403)
-    throw new ReaderError("blocked", "The bank declined this request.");
-  if (signingIn && [400, 401].includes(status)) {
-    throw new ReaderError("credentials", "The bank declined the saved login.");
-  }
-  if (status === 401)
-    throw new ReaderError("expired", "Your bank session expired.");
-  throw new ReaderError(
-    "unavailable",
-    "The bank could not complete the request.",
-  );
-}
 
 // Runs every racer under a signal that aborts once the first one settles.
 export async function firstOf<T>(
@@ -159,7 +117,7 @@ export type ReaderPage = {
     signal?: AbortSignal,
     timeout?: number,
   ): Promise<Response>;
-  watchLocator(locator: Locator, error: ReaderError): void;
+  watchLocator(locator: Locator, error: ConnectionError): void;
 };
 
 type PageWatch = {
@@ -220,12 +178,12 @@ function listen({ page, trusted, record }: PageWatch, { stop, progress }: Run) {
     if (endpoint) received.push(response);
   };
   const onClose = () => {
-    stop.abort(new ReaderError("unavailable", "The bank browser page closed."));
+    stop.abort(new ConnectionError("unavailable", "The bank browser page closed."));
   };
   const onNavigation = (frame: Frame) => {
     if (frame === page.mainFrame() && !trusted(new URL(frame.url()))) {
       stop.abort(
-        new ReaderError(
+        new ConnectionError(
           "blocked",
           "The bank opened an unrecognized sign-in page.",
         ),
@@ -296,7 +254,7 @@ async function openHome(
     timeout: 45_000,
   });
   if (!trusted(new URL(page.url()))) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "The bank opened an unrecognized sign-in page.",
     );
@@ -328,14 +286,14 @@ function readFailure(
   run: Run,
 ) {
   const cause: unknown = flow.signal.reason;
-  const timedOut = cause instanceof ReaderError && cause.reason === "expired";
+  const timedOut = cause instanceof ConnectionError && cause.reason === "expired";
   if (flow.signal.aborted && timedOut)
     logStepFailure(bank, run.progress, "AttemptTimeout");
   if (run.signal.aborted) return run.signal.reason;
-  if (error instanceof ReaderError) return error;
+  if (error instanceof ConnectionError) return error;
   logStepFailure(bank, run.progress, errorKind(error));
   const action = stages[run.progress.stage];
-  return new ReaderError(
+  return new ConnectionError(
     "unavailable",
     bankLabels[bank] + " could not " + action + ".",
   );
@@ -382,7 +340,7 @@ export async function onBankPage<T>(options: BankPageOptions<T>): Promise<T> {
 
 export function credentials() {
   if (!username || !password) {
-    throw new ReaderError("credentials", "The saved bank login is missing.");
+    throw new ConnectionError("credentials", "The saved bank login is missing.");
   }
   return { username, password };
 }

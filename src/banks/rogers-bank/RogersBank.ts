@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PostedSnapshot } from "../../plan.ts";
+import type { PostedSnapshot } from "../../ynab/plan.ts";
 import {
   BankReadError,
   accountId as deriveAccountId,

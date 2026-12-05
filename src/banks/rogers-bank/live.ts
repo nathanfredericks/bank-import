@@ -1,16 +1,19 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Page, Response, Route } from "playwright";
-import { ReaderError, type ReaderFlow } from "../../flow.ts";
+import {
+  ConnectionError,
+  checkStatus,
+  incomplete,
+} from "../connection-errors.ts";
+import type { ReaderFlow } from "../../sync/attempt.ts";
 import { accountId } from "../Bank.ts";
-import { halifaxWindow } from "../dates.ts";
+import { halifaxWindow } from "../../shared/dates.ts";
 import { visible } from "../locators.ts";
 import {
   askCode,
-  checkStatus,
   credentials,
   decode,
   firstOf,
-  incomplete,
   onBankPage,
   readGet,
   sessionRestoreWait,
@@ -79,7 +82,7 @@ async function checkAuthResponse(response: Response) {
     errorCode === "ERR_401_RECAPTCHA_LOW_SCORE" ||
     errorCode === "ERR_401_RECAPTCHA_VAL_ERROR"
   ) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "Rogers Bank declined the browser security check.",
     );
@@ -88,12 +91,12 @@ async function checkAuthResponse(response: Response) {
     errorCode === "ERR_401_ACCOUNT_LOCKED" ||
     errorCode === "COORP_401_USER_ERROR"
   ) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "Rogers Bank requires owner action to sign in.",
     );
   }
-  throw new ReaderError(
+  throw new ConnectionError(
     "unavailable",
     `Rogers Bank did not confirm sign-in (HTTP ${http}, status ${status}).`,
   );
@@ -150,7 +153,7 @@ async function chooseMethod(page: Page, session: ReaderPage, flow: ReaderFlow) {
     if (await radio.count()) offered.push(name);
   }
   if (!offered.length) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "Rogers Bank did not offer a supported verification method.",
     );
@@ -159,7 +162,7 @@ async function chooseMethod(page: Page, session: ReaderPage, flow: ReaderFlow) {
   session.signal.throwIfAborted();
   const radio = methods.get(choice);
   if (!radio) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       `Rogers Bank has no verification method "${choice}".`,
     );
@@ -246,7 +249,7 @@ async function openAccountData(
     state = await session.next(accountData, since);
   }
   if (typeof state === "string") {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       `Rogers Bank showed "${state}" after sign-in.`,
     );
@@ -309,7 +312,7 @@ export async function readLive(page: Page, ids: string[], flow: ReaderFlow) {
         'iframe[src^="https://www.google.com/recaptcha/api2/bframe"]';
       session.watchLocator(
         page.locator(captcha),
-        new ReaderError(
+        new ConnectionError(
           "blocked",
           "Rogers Bank requires a browser security check.",
         ),

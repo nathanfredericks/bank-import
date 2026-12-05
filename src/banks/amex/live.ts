@@ -1,21 +1,28 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Locator, Page, Request, Response } from "playwright";
 import { z } from "zod";
-import { ReaderError, type ReaderFlow } from "../../flow.ts";
+import {
+  ConnectionError,
+  checkStatus,
+  incomplete,
+  ownerActionRequired,
+  unexpectedPage,
+} from "../connection-errors.ts";
+import type { ReaderFlow } from "../../sync/attempt.ts";
 import { CaptchaRun, captchaBlocked } from "../../captcha/index.ts";
-import type { PostedSnapshot } from "../../plan.ts";
-import { dateSetting, postedWindow, type PostedWindow } from "../dates.ts";
+import type { PostedSnapshot } from "../../ynab/plan.ts";
+import {
+  dateSetting,
+  postedWindow,
+  type PostedWindow,
+} from "../../shared/dates.ts";
 import { requireUsable, visible } from "../locators.ts";
 import {
   askCode,
-  checkStatus,
   credentials,
   decode,
-  incomplete,
   onBankPage,
-  ownerActionRequired,
   sessionRestoreWait,
-  unexpectedPage,
   type ReaderPage,
 } from "../reader-page.ts";
 import {
@@ -106,7 +113,7 @@ async function checkLogin(response: Response) {
         ? Object.keys(body).join(",")
         : typeof body;
     const status = response.status();
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       "American Express sign-in returned an unrecognised response " +
         `(status ${status}, keys ${keys}).`,
@@ -115,7 +122,7 @@ async function checkLogin(response: Response) {
   if ("statusCode" in result.data) return;
   const { errorCode } = result.data;
   if (/captcha/i.test(errorCode)) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "American Express requires a CAPTCHA that could not be completed.",
     );
@@ -123,13 +130,13 @@ async function checkLogin(response: Response) {
   // LGON013 asks for the verification code that follows.
   if (errorCode === "LGON013") return;
   if (errorCode === "LGON001") {
-    throw new ReaderError(
+    throw new ConnectionError(
       "credentials",
       "American Express declined the current User ID or password.",
     );
   }
   if (errorCode === "LGON005") ownerAction();
-  throw new ReaderError(
+  throw new ConnectionError(
     "unavailable",
     `American Express sign-in failed with ${errorCode}.`,
   );
@@ -295,7 +302,7 @@ function trackResponses(page: Page, seen: Seen, stop: AbortController) {
   const onRequestFailed = (request: Request) => {
     if (request.url() === loginEndpoint && seen.credentialsSubmitted) {
       stop.abort(
-        new ReaderError(
+        new ConnectionError(
           "unavailable",
           "The American Express sign-in request did not complete.",
         ),
@@ -353,7 +360,7 @@ function watchExpiry(page: Page, session: ReaderPage) {
     "Please log in again.";
   session.watchLocator(
     page.getByText(notice, { exact: true }),
-    new ReaderError(
+    new ConnectionError(
       "expired",
       "American Express ended this session after inactivity.",
     ),

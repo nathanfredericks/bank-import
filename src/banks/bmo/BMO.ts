@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { accountId, occurrenceImportId } from "../Bank.ts";
-import { decode, incomplete } from "../reader-page.ts";
+import { decode } from "../reader-page.ts";
+import { incomplete } from "../connection-errors.ts";
 import { bankResponse, cardResponse, product, summary } from "./schemas.ts";
 
 export function linkedAccounts(body: unknown, ids: string[]) {

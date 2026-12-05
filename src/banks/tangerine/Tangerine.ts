@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { PostedSnapshot } from "../../plan.ts";
+import type { PostedSnapshot } from "../../ynab/plan.ts";
 import { accountId, BankReadError, hashedImportId } from "../Bank.ts";
 import { accountSummary, activityPage } from "./schemas.ts";
 

@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { z } from "zod";
-import { ReaderError } from "../../flow.ts";
+import { ConnectionError } from "../connection-errors.ts";
 import { usable, visible } from "../locators.ts";
 
 // Closing this message marks it read on the server, so a read-only import leaves it alone.
@@ -40,7 +40,7 @@ export async function credentialControls(page: Page, userId: string) {
     !(await usable(password, true)) ||
     (await submit.count()) !== 1
   ) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "NBDB did not show one recognized editable sign-in form.",
     );
@@ -50,7 +50,7 @@ export async function credentialControls(page: Page, userId: string) {
   );
   if (await username.count()) {
     if (!(await usable(username, true))) {
-      throw new ReaderError(
+      throw new ConnectionError(
         "blocked",
         "NBDB did not show one editable User ID.",
       );
@@ -64,7 +64,7 @@ export async function credentialControls(page: Page, userId: string) {
     (await remembered.count()) !== 1 ||
     (await remembered.innerText()).trim() !== userId
   ) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "The remembered NBDB identity could not be matched to your saved User ID.",
     );
@@ -108,7 +108,7 @@ export async function codeLength(page: Page) {
     !(await usable(field, true)) ||
     (await submit.count()) !== 1
   ) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "NBDB did not show one recognized verification code form.",
     );
@@ -120,7 +120,7 @@ export async function codeLength(page: Page) {
     .max(16)
     .safeParse(await field.getAttribute("maxlength"));
   if (!length.success) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       "NBDB did not disclose a supported verification code length.",
     );

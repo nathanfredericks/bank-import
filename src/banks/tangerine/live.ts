@@ -1,21 +1,28 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Page, Request, Response } from "playwright";
 import { z } from "zod";
-import { ReaderError, type ReaderFlow } from "../../flow.ts";
+import {
+  ConnectionError,
+  checkStatus,
+  incomplete,
+  ownerActionRequired,
+  unexpectedPage,
+} from "../connection-errors.ts";
+import type { ReaderFlow } from "../../sync/attempt.ts";
 import { CaptchaRun, captchaBlocked } from "../../captcha/index.ts";
-import { dateSetting, postedWindow, type PostedWindow } from "../dates.ts";
+import {
+  dateSetting,
+  postedWindow,
+  type PostedWindow,
+} from "../../shared/dates.ts";
 import { requireUsable, visible } from "../locators.ts";
 import {
   askCode,
-  checkStatus,
   credentials,
   decode,
   firstOf,
-  incomplete,
   onBankPage,
-  ownerActionRequired,
   sessionRestoreWait,
-  unexpectedPage,
   type ReaderPage,
 } from "../reader-page.ts";
 import {
@@ -157,19 +164,19 @@ async function checkAuthentication(response: Response) {
   if (failure.success) {
     const { errorCode } = failure.data;
     if (/captcha/i.test(errorCode)) {
-      throw new ReaderError(
+      throw new ConnectionError(
         "blocked",
         "Tangerine requires a CAPTCHA that could not be completed.",
       );
     }
     const badLogin = errorCode === "INVALID_PERSONAL_CIF_OR_PASSWORD";
     if (badLogin && isPasswordSubmission(response.request())) {
-      throw new ReaderError(
+      throw new ConnectionError(
         "credentials",
         "Tangerine declined the saved login.",
       );
     }
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       `Tangerine sign-in failed with ${errorCode}.`,
     );
@@ -385,7 +392,7 @@ function trackResponses(
     if (!signing.started || origin !== api || !awaited.includes(pathname))
       return;
     stop.abort(
-      new ReaderError("unavailable", "A Tangerine request did not complete."),
+      new ConnectionError("unavailable", "A Tangerine request did not complete."),
     );
   };
   page.on("response", onResponse);

@@ -1,4 +1,4 @@
-import type { BalanceSnapshot } from "../../plan.ts";
+import type { BalanceSnapshot } from "../../ynab/plan.ts";
 import { accountId, BankReadError } from "../Bank.ts";
 import { portfolioSummary } from "./schemas.ts";
 

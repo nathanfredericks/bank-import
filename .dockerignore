@@ -3,12 +3,5 @@
 !package-lock.json
 !src/
 !src/**
-!review/
-!review/*.tsx
-!review/*.ts
-!review/*.json
-!review/build.mjs
-!review/logos/
-!review/logos/*.png
-review/node_modules/
-review/live.html
+src/update-mode/web/node_modules/
+src/update-mode/web/index.html

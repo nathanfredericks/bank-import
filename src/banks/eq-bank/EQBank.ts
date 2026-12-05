@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { PostedSnapshot } from "../../plan.ts";
+import type { PostedSnapshot } from "../../ynab/plan.ts";
 import { accountId, BankReadError } from "../Bank.ts";
 import { milliunits } from "../money.ts";
 import type { cardPage, personalResponse } from "./schemas.ts";

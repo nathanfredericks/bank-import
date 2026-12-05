@@ -1,9 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Frame, Locator, Page, Request, Response } from "playwright";
-import { ReaderError, type ReaderFlow } from "../../flow.ts";
+import { ConnectionError, throttled } from "../connection-errors.ts";
+import type { ReaderFlow } from "../../sync/attempt.ts";
 import { usable, visible } from "../locators.ts";
 import { askCode, credentials, sessionRestoreWait } from "../reader-page.ts";
-import { throttled } from "../throttle.ts";
 import { readAccounts } from "./NBDB.ts";
 import { oktaResult } from "./schemas.ts";
 import {
@@ -60,7 +60,7 @@ async function oktaResultOf(response: Response, endpoint: Endpoint) {
     await response.json().catch(() => undefined),
   );
   if (!result.success) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       `NBDB ${endpoint} returned an unexpected response (HTTP ${response.status()}).`,
     );
@@ -72,18 +72,18 @@ async function checkSignIn(response: Response) {
   const result = await oktaResultOf(response, "sign-in");
   if ("errorCode" in result) {
     if (result.errorCode === "E0000004") {
-      throw new ReaderError(
+      throw new ConnectionError(
         "credentials",
         "NBDB did not accept the saved username or password.",
       );
     }
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       `NBDB sign-in failed with ${result.errorCode}.`,
     );
   }
   if (result.status !== "MFA_REQUIRED" && result.status !== "SUCCESS") {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       `NBDB sign-in returned status ${result.status}.`,
     );
@@ -93,7 +93,7 @@ async function checkSignIn(response: Response) {
 async function checkVerification(response: Response): Promise<never> {
   const result = await oktaResultOf(response, "verification");
   if ("status" in result) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       `NBDB verification returned status ${result.status}.`,
     );
@@ -101,13 +101,13 @@ async function checkVerification(response: Response): Promise<never> {
   // E0000068 is the bank's invalid-code response.
   const problem =
     result.errorCode === "E0000068" ? "rejected the code" : result.errorCode;
-  throw new ReaderError("unavailable", `NBDB verification failed: ${problem}.`);
+  throw new ConnectionError("unavailable", `NBDB verification failed: ${problem}.`);
 }
 
 async function watchFor(
   signal: AbortSignal,
   locator: Locator,
-  error: ReaderError,
+  error: ConnectionError,
 ): Promise<never> {
   await visible(locator).first().waitFor({ signal, timeout: 0 });
   throw error;
@@ -162,7 +162,7 @@ async function fillSignIn({ page, flow, action }: Read) {
   if (controls.username) {
     await controls.username.fill(username, action);
     if ((await controls.username.inputValue()) !== username) {
-      throw new ReaderError(
+      throw new ConnectionError(
         "blocked",
         "NBDB could not retain the expected User ID.",
       );
@@ -179,7 +179,7 @@ async function chooseMethod({ page, flow, action }: Read) {
     if (await usable(option)) available.push(label);
   }
   if (!available.length) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "blocked",
       "NBDB did not offer a supported verification method.",
     );
@@ -188,7 +188,7 @@ async function chooseMethod({ page, flow, action }: Read) {
   flow.signal.throwIfAborted();
   const option = options.get(method);
   if (!option)
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       "NBDB has no verification method " + method,
     );
@@ -205,7 +205,7 @@ async function fillCode({ page, flow, action, method }: Read) {
   const { field, submit } = codeControls(page);
   await field.fill(code, action);
   if ((await field.inputValue()) !== code) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       "NBDB could not retain the complete verification code.",
     );
@@ -217,7 +217,7 @@ async function resolveSummary(read: Read, ids: string[], response: Response) {
   try {
     read.summary.resolve(readAccounts(await response.json(), ids));
   } catch {
-    throw new ReaderError(
+    throw new ConnectionError(
       "incomplete",
       "NBDB did not return all linked accounts and Canadian-dollar balances.",
     );
@@ -247,9 +247,9 @@ async function inspect(read: Read, ids: string[], response: Response) {
     return checkVerification(response);
   }
   if (status === 403)
-    throw new ReaderError("blocked", "NBDB declined this request.");
+    throw new ConnectionError("blocked", "NBDB declined this request.");
   if (status === 401) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "expired",
       "NBDB no longer accepts this session or verification code.",
     );
@@ -258,7 +258,7 @@ async function inspect(read: Read, ids: string[], response: Response) {
     const message = endpoint
       ? failureMessages[endpoint]
       : "The NBDB page didn’t load.";
-    throw new ReaderError("unavailable", message);
+    throw new ConnectionError("unavailable", message);
   }
   if (endpoint === "portfolio summary")
     await resolveSummary(read, ids, response);
@@ -274,7 +274,7 @@ function listen(read: Read, ids: string[]) {
     const endpoint = endpointOf(request);
     // The bank cancels its first summary request while it establishes the session.
     if (endpoint && endpoint !== "portfolio summary") {
-      summary.reject(new ReaderError("unavailable", failureMessages[endpoint]));
+      summary.reject(new ConnectionError("unavailable", failureMessages[endpoint]));
     }
   };
   const onNavigation = (frame: Frame) => {
@@ -286,7 +286,7 @@ function listen(read: Read, ids: string[]) {
       url.port
     ) {
       summary.reject(
-        new ReaderError(
+        new ConnectionError(
           "unavailable",
           "NBDB left the expected sign-in or portfolio site.",
         ),
@@ -295,7 +295,7 @@ function listen(read: Read, ids: string[]) {
   };
   const onClose = () => {
     summary.reject(
-      new ReaderError("unavailable", "The NBDB browser page closed."),
+      new ConnectionError("unavailable", "The NBDB browser page closed."),
     );
   };
   const onAbort = () => summary.reject(signal.reason);
@@ -322,7 +322,7 @@ async function openPortfolio(read: Read) {
   }
   read.step = "refreshing the retained portfolio";
   if (!(await usable(refresh))) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       "NBDB did not show one usable portfolio refresh control.",
     );
@@ -336,9 +336,9 @@ async function openPortfolio(read: Read) {
 function checkDeadline(read: Read) {
   if (Date.now() < read.deadline) return;
   if (read.phase === "rejected") {
-    throw new ReaderError("expired", "NBDB could not restore this session.");
+    throw new ConnectionError("expired", "NBDB could not restore this session.");
   }
-  throw new ReaderError("unavailable", `NBDB stopped while ${read.step}.`);
+  throw new ConnectionError("unavailable", `NBDB stopped while ${read.step}.`);
 }
 
 // Fills in whichever sign-in screen the bank is showing.
@@ -403,7 +403,7 @@ async function declineTracking(read: Read, dialog: Locator) {
 }
 
 function stepFailure(error: unknown, step: string) {
-  if (error instanceof ReaderError) return error;
+  if (error instanceof ConnectionError) return error;
   console.error(
     JSON.stringify({
       event: "bank_reader_step_failed",
@@ -412,7 +412,7 @@ function stepFailure(error: unknown, step: string) {
       errorKind: error instanceof Error ? error.name : "UnknownError",
     }),
   );
-  return new ReaderError("unavailable", `NBDB stopped while ${step}.`);
+  return new ConnectionError("unavailable", `NBDB stopped while ${step}.`);
 }
 
 export async function readLive(page: Page, ids: string[], flow: ReaderFlow) {
@@ -447,12 +447,12 @@ export async function readLive(page: Page, ids: string[], flow: ReaderFlow) {
       watchFor(
         signal,
         page.locator("app-validation-code-expiry-dialog"),
-        new ReaderError("expired", "NBDB says the verification code expired."),
+        new ConnectionError("expired", "NBDB says the verification code expired."),
       ),
       watchFor(
         signal,
         page.locator("app-account-locked, app-temp-iam-password-component"),
-        new ReaderError(
+        new ConnectionError(
           "blocked",
           "NBDB requires owner action before sign-in can continue.",
         ),

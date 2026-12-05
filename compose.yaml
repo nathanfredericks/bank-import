@@ -33,7 +33,7 @@ services:
       - ipc-amex:/run/bank-import/amex:ro
   bmo:
     <<: *service
-    command: [node, src/reader-service.ts]
+    command: [node, src/sync/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/bmo.env
         format: raw
@@ -51,12 +51,12 @@ services:
     labels:
       ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
       ofelia.job-exec.bank-import-bmo.schedule: "0 0 */4 * * *"
-      ofelia.job-exec.bank-import-bmo.command: node src/tick.ts bmo
+      ofelia.job-exec.bank-import-bmo.command: node src/sync/scheduled-sync.ts bmo
       ofelia.job-exec.bank-import-bmo.user: node
       ofelia.job-exec.bank-import-bmo.no-overlap: "true"
   rogers-bank:
     <<: *service
-    command: [node, src/reader-service.ts]
+    command: [node, src/sync/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/rogers-bank.env
         format: raw
@@ -73,12 +73,12 @@ services:
     labels:
       ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
       ofelia.job-exec.bank-import-rogers-bank.schedule: "0 0 */4 * * *"
-      ofelia.job-exec.bank-import-rogers-bank.command: node src/tick.ts rogers-bank
+      ofelia.job-exec.bank-import-rogers-bank.command: node src/sync/scheduled-sync.ts rogers-bank
       ofelia.job-exec.bank-import-rogers-bank.user: node
       ofelia.job-exec.bank-import-rogers-bank.no-overlap: "true"
   eq-bank:
     <<: *service
-    command: [node, src/reader-service.ts]
+    command: [node, src/sync/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/eq-bank.env
         format: raw
@@ -96,7 +96,7 @@ services:
   tangerine:
     <<: *service
     profiles: [tangerine]
-    command: [node, src/reader-service.ts]
+    command: [node, src/sync/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/tangerine.env
         format: raw
@@ -114,7 +114,7 @@ services:
   amex:
     <<: *service
     profiles: [amex]
-    command: [node, src/reader-service.ts]
+    command: [node, src/sync/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/amex.env
         format: raw
@@ -131,7 +131,7 @@ services:
     shm_size: 512mb
   nbdb:
     <<: *service
-    command: [node, src/reader-service.ts]
+    command: [node, src/sync/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/nbdb.env
         format: raw
@@ -149,12 +149,12 @@ services:
     labels:
       ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
       ofelia.job-exec.bank-import-nbdb.schedule: "0 0 17 * * MON-FRI"
-      ofelia.job-exec.bank-import-nbdb.command: node src/tick.ts nbdb
+      ofelia.job-exec.bank-import-nbdb.command: node src/sync/scheduled-sync.ts nbdb
       ofelia.job-exec.bank-import-nbdb.user: node
       ofelia.job-exec.bank-import-nbdb.no-overlap: "true"
   questrade:
     <<: *service
-    command: [node, src/reader-service.ts]
+    command: [node, src/sync/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/questrade.env
         format: raw
@@ -169,12 +169,12 @@ services:
     labels:
       ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
       ofelia.job-exec.bank-import-questrade.schedule: "0 0 * * * *"
-      ofelia.job-exec.bank-import-questrade.command: node src/tick.ts questrade
+      ofelia.job-exec.bank-import-questrade.command: node src/sync/scheduled-sync.ts questrade
       ofelia.job-exec.bank-import-questrade.user: node
       ofelia.job-exec.bank-import-questrade.no-overlap: "true"
   writer:
     <<: *service
-    command: [node, src/writer-service.ts]
+    command: [node, src/ynab/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/writer.env
         format: raw
@@ -194,7 +194,7 @@ services:
   mail:
     <<: *service
     profiles: [mail]
-    command: [node, src/mail-service.ts]
+    command: [node, src/pending-transactions/server.ts]
     env_file:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/mail.env
         format: raw

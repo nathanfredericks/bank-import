@@ -1,18 +1,17 @@
 import type { Page, Response } from "playwright";
 import type { z } from "zod";
-import type { ReaderFlow } from "../../flow.ts";
+import type { ReaderFlow } from "../../sync/attempt.ts";
 import { accountId } from "../Bank.ts";
-import { halifaxWindow } from "../dates.ts";
+import { halifaxWindow } from "../../shared/dates.ts";
 import {
   askCode,
-  checkStatus,
   credentials,
   decode,
-  incomplete,
   onBankPage,
   readGet,
   type ReaderPage,
 } from "../reader-page.ts";
+import { checkStatus, incomplete } from "../connection-errors.ts";
 import { buildSnapshot } from "./EQBank.ts";
 import { accountList, cardPage, personalResponse } from "./schemas.ts";
 

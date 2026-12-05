@@ -1,15 +1,18 @@
 import type { Locator, Page, Response } from "playwright";
-import { ReaderError, type ReaderFlow } from "../../flow.ts";
-import type { PostedSnapshot } from "../../plan.ts";
-import { halifaxWindow } from "../dates.ts";
+import {
+  ConnectionError,
+  checkStatus,
+  incomplete,
+} from "../connection-errors.ts";
+import type { ReaderFlow } from "../../sync/attempt.ts";
+import type { PostedSnapshot } from "../../ynab/plan.ts";
+import { halifaxWindow } from "../../shared/dates.ts";
 import {
   askCode,
   checkResponse,
-  checkStatus,
   credentials,
   decode,
   firstOf,
-  incomplete,
   onBankPage,
   sessionRestoreWait,
   type ReaderPage,
@@ -176,7 +179,7 @@ async function verifyBySms(page: Page, session: ReaderPage, flow: ReaderFlow) {
   const field = form.locator('input[name="login-otpCode-input"]');
   session.watchLocator(
     form.getByText(expiredCodeText, { exact: true }),
-    new ReaderError(
+    new ConnectionError(
       "expired",
       "BMO's verification code expired. Start a new connection.",
     ),
@@ -204,7 +207,7 @@ async function verifyBySms(page: Page, session: ReaderPage, flow: ReaderFlow) {
           .getByText("Please enter a valid code.", { exact: true })
           .waitFor({ signal: waiting })
           .then((): never => {
-            throw new ReaderError(
+            throw new ConnectionError(
               "unavailable",
               "BMO rejected the verification code.",
             );
@@ -246,7 +249,7 @@ async function openActivity(page: Page, account: Account, signal: AbortSignal) {
   );
   const [index] = matches;
   if (matches.length !== 1 || index === undefined) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       "BMO did not show exactly one matching account.",
     );
@@ -280,7 +283,7 @@ async function requireNinetyDayFilter(page: Page, signal: AbortSignal) {
     .click(options);
   await dialog.waitFor({ ...options, state: "hidden" });
   if (!covered) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "incomplete",
       "BMO's credit-card activity filter is not set to 90 days.",
     );
@@ -298,7 +301,7 @@ async function readBank(response: Response, account: Account, window: Window) {
     BodyRq.filterFromDate !== window.fromDate ||
     BodyRq.filterToDate !== window.toDate
   ) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "incomplete",
       "BMO's bank request is not for the expected window.",
     );
@@ -321,7 +324,7 @@ async function readCard(
     request.fromDate !== window.fromDate ||
     request.toDate !== window.toDate
   ) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "incomplete",
       "BMO's card request is not for the expected window.",
     );
@@ -408,7 +411,7 @@ async function accountSummary(
   if (mfaAction === "" || mfaAction === "A") {
     return session.next(isAccountSummary, session.after(outcome));
   }
-  throw new ReaderError(
+  throw new ConnectionError(
     "unavailable",
     `BMO sign-in returned mfaAction "${mfaAction}" with isOTPSignIn "${isOTPSignIn}".`,
   );
@@ -433,7 +436,7 @@ export async function readLive(page: Page, ids: string[], flow: ReaderFlow) {
           name: "Your session has timed out",
           exact: true,
         }),
-        new ReaderError("expired", "BMO's sign-in session timed out."),
+        new ConnectionError("expired", "BMO's sign-in session timed out."),
       );
       const state = await discover(page, session);
       let outcome: Response | "challenge";

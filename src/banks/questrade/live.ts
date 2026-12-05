@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { z } from "zod";
-import { required } from "../../env.ts";
-import { ReaderError, type ReaderFlow } from "../../flow.ts";
-import type { BalanceSnapshot } from "../../plan.ts";
-import { throttled } from "../throttle.ts";
+import { required } from "../../shared/env.ts";
+import { ConnectionError, throttled } from "../connection-errors.ts";
+import type { ReaderFlow } from "../../sync/attempt.ts";
+import type { BalanceSnapshot } from "../../ynab/plan.ts";
 import {
   accountList,
   accountNumbers,
@@ -20,7 +20,7 @@ const tokenPath = resolve(required("QUESTRADE_TOKEN_FILE"));
 
 // The configured account numbers, in the order of the expected account ids.
 function linkedNumbers(ids: string[]) {
-  const invalid = new ReaderError(
+  const invalid = new ConnectionError(
     "incomplete",
     "Check the Questrade account mapping for your linked accounts.",
   );
@@ -45,7 +45,7 @@ function checkStatus(response: Response, step: string) {
   if (response.status === 429)
     throw throttled(response.headers.get("retry-after"));
   if (response.status !== 200) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "unavailable",
       `Questrade ${step} returned HTTP ${response.status}.`,
     );
@@ -53,7 +53,7 @@ function checkStatus(response: Response, step: string) {
 }
 
 function unexpected(step: string) {
-  return new ReaderError(
+  return new ConnectionError(
     "incomplete",
     `Questrade ${step} returned an unexpected response.`,
   );
@@ -90,7 +90,7 @@ async function renew(path: string, refreshToken: string, flow: ReaderFlow) {
       redirect: "error",
     });
     if (response.status === 400) {
-      throw new ReaderError(
+      throw new ConnectionError(
         "credentials",
         "Questrade rejected the saved authorization. Reconnect your account.",
       );
@@ -143,7 +143,7 @@ async function get(
     redirect: "error",
   });
   if (response.status === 401) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "credentials",
       "Questrade rejected the renewed authorization.",
     );
@@ -157,7 +157,7 @@ async function readRefreshToken() {
     return savedToken.parse(JSON.parse(await readFile(tokenPath, "utf8")))
       .refreshToken;
   } catch {
-    throw new ReaderError(
+    throw new ConnectionError(
       "credentials",
       "Check the saved Questrade authorization.",
     );
@@ -176,7 +176,7 @@ async function readEquity(
     (balance) => balance.currency === "CAD",
   );
   if (!cad || otherCad) {
-    throw new ReaderError(
+    throw new ConnectionError(
       "incomplete",
       "Questrade did not return one Canadian-dollar equity balance.",
     );
@@ -203,7 +203,7 @@ export async function readLive(ids: string[], flow: ReaderFlow) {
     );
     const listed = new Set(listedAccounts.map((account) => account.number));
     if (linked.some(({ number }) => !listed.has(number))) {
-      throw new ReaderError(
+      throw new ConnectionError(
         "incomplete",
         "Questrade did not return all your linked accounts.",
       );
@@ -222,8 +222,8 @@ export async function readLive(ids: string[], flow: ReaderFlow) {
     return { kind: "balances", accounts } satisfies BalanceSnapshot;
   } catch (error) {
     flow.signal.throwIfAborted();
-    if (error instanceof ReaderError) throw error;
-    throw new ReaderError(
+    if (error instanceof ConnectionError) throw error;
+    throw new ConnectionError(
       "unavailable",
       "The Questrade connection could not finish.",
     );

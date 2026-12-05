@@ -4,19 +4,46 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activityPage as amexActivityPage } from "../../src/banks/amex/schemas.ts";
-import { initialState, readCard, validateCards } from "../../src/banks/amex/Amex.ts";
-import { bankRows, cardRows, linkedAccounts, transactions } from "../../src/banks/bmo/BMO.ts";
+import {
+  activityPage as amexActivityPage,
+} from "../../src/banks/amex/schemas.ts";
+import {
+  initialState,
+  readCard,
+  validateCards,
+} from "../../src/banks/amex/Amex.ts";
+import {
+  bankRows,
+  cardRows,
+  linkedAccounts,
+  transactions,
+} from "../../src/banks/bmo/BMO.ts";
 import { buildSnapshot } from "../../src/banks/eq-bank/EQBank.ts";
 import { linkedAccountNumbers } from "../../src/banks/eq-bank/live.ts";
-import { accountList, cardPage, personalResponse } from "../../src/banks/eq-bank/schemas.ts";
+import {
+  accountList,
+  cardPage,
+  personalResponse,
+} from "../../src/banks/eq-bank/schemas.ts";
 import { readAccounts as readNbdb } from "../../src/banks/nbdb/NBDB.ts";
-import { decode, unexpectedPage } from "../../src/banks/reader-page.ts";
-import { readAccounts as readRogers } from "../../src/banks/rogers-bank/RogersBank.ts";
+import { decode } from "../../src/banks/reader-page.ts";
+import {
+  unexpectedPage,
+  ConnectionError,
+} from "../../src/banks/connection-errors.ts";
+import {
+  readAccounts as readRogers,
+} from "../../src/banks/rogers-bank/RogersBank.ts";
 import { parseBankJson } from "../../src/banks/rogers-bank/schemas.ts";
-import { readAccounts as readTangerine, validateAccounts } from "../../src/banks/tangerine/Tangerine.ts";
-import { activityPage as tangerineActivityPage, parseTangerineJson } from "../../src/banks/tangerine/schemas.ts";
-import { ReaderError, type ReaderFlow } from "../../src/flow.ts";
+import {
+  readAccounts as readTangerine,
+  validateAccounts,
+} from "../../src/banks/tangerine/Tangerine.ts";
+import {
+  activityPage as tangerineActivityPage,
+  parseTangerineJson,
+} from "../../src/banks/tangerine/schemas.ts";
+import type { ReaderFlow } from "../../src/sync/attempt.ts";
 import { installFakeFetch } from "./fake-fetch.ts";
 
 const fixtureRoot = new URL("../fixtures/", import.meta.url);
@@ -36,7 +63,7 @@ export async function syncProblem(sync: () => unknown) {
   try {
     await sync();
   } catch (error) {
-    if (error instanceof ReaderError) return error.reason;
+    if (error instanceof ConnectionError) return error.reason;
     throw error;
   }
   throw new Error("The sync did not fail");
@@ -127,7 +154,7 @@ export function nbdbSyncResult(input: {
   try {
     return asSent(readNbdb(JSON.parse(input.portfolioSummary), input.accountIds));
   } catch {
-    throw new ReaderError(
+    throw new ConnectionError(
       "incomplete",
       "NBDB did not return all linked accounts and Canadian-dollar balances.",
     );
