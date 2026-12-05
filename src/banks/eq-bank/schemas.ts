@@ -1,8 +1,9 @@
+// The raw JSON EQ Bank's API returns, as Zod schemas. Amounts stay strings here; text is made
+// well-formed (lone surrogates replaced) because it feeds the import-ID hashes.
 import { z } from "zod";
-import { milliunits } from "../money.ts";
 
 const accountNumber = z.string().regex(/^\d+$/);
-const date = z.iso.date();
+export const isoDate = z.iso.date();
 const text = z.string().transform((value) => value.toWellFormed());
 const description = text.pipe(z.string().min(1));
 
@@ -11,7 +12,7 @@ export const accountList = z.array(z.object({ accountNumber }));
 const personalRow = z.object({
   TransactionId: text.pipe(z.string().min(1)),
   Amount: z.object({
-    Amount: z.string().transform((value) => milliunits(value)),
+    Amount: z.string(),
     Currency: z.literal("CAD"),
   }),
   CreditDebitIndicator: z.enum(["Credit", "Debit"]),
@@ -19,7 +20,7 @@ const personalRow = z.object({
   BookingDateTime: z
     .string()
     .transform((value) => value.slice(0, 10))
-    .pipe(date),
+    .pipe(isoDate),
   TransactionInformation: description,
 });
 export const personalResponse = z.object({

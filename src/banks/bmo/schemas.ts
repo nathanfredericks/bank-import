@@ -1,5 +1,7 @@
+// The raw JSON BMO's site sends and receives, as Zod schemas. Amounts stay strings here.
 import { z } from "zod";
-import { milliunits } from "../money.ts";
+
+const isoDate = z.iso.date();
 
 export const signInResult = z.object({
   VerifyCredentialRs: z.object({
@@ -34,27 +36,21 @@ export const summary = z.union([
     .transform((value) => value.InitCDBSessionRs.BodyRs.mySummary),
 ]);
 
-const description = z
-  .string()
-  .transform((value) => value.replace(/\s+/g, " ").trim())
-  .pipe(z.string().min(1));
 export const bankResponse = z.object({
   GetBankAccountDetailsRs: z.object({
     BodyRs: z.object({
       bankAccountTransactions: z.array(
         z.object({
-          txnDate: z.iso.date(),
+          txnDate: isoDate,
           descr: z.string().nullish(),
           code: z.string().optional(),
-          txnAmount: z
-            .string()
-            .regex(/^-?\d+(\.\d{1,3})?$/)
-            .transform((value) => milliunits(value)),
+          txnAmount: z.string(),
         }),
       ),
     }),
   }),
 });
+
 export const cardResponse = z.object({
   accountDetails: z.object({
     accountDetail: z.object({ accountNumber: z.string() }),
@@ -64,18 +60,17 @@ export const cardResponse = z.object({
     transactions: z.array(
       z.object({
         txnIndicator: z.enum(["CR", "DR"]),
-        txnDate: z.iso.date(),
-        postDate: z.iso.date(),
-        descr: description,
-        amount: z
-          .string()
-          .regex(/^\d+(?:\.\d{1,3})?$/)
-          .transform((value) => milliunits(value)),
+        txnDate: isoDate,
+        postDate: isoDate,
+        descr: z.string(),
+        // Unsigned; txnIndicator gives the direction.
+        amount: z.string(),
       }),
     ),
   }),
 });
 
+// What the account page asked BMO for, checked before its activity is used.
 export const bankRequest = z.object({
   GetBankAccountDetailsRq: z.object({
     BodyRq: z.object({

@@ -15,11 +15,11 @@ import {
 import {
   bankRows,
   cardRows,
-  linkedAccounts,
+  linkedAccount,
+  summaryProducts,
   transactions,
 } from "../../src/banks/bmo/BMO.ts";
 import { buildSnapshot } from "../../src/banks/eq-bank/EQBank.ts";
-import { linkedAccountNumbers } from "../../src/banks/eq-bank/live.ts";
 import {
   accountList,
   cardPage,
@@ -31,7 +31,7 @@ import {
   unexpectedPage,
   ConnectionError,
 } from "../../src/banks/connection-errors.ts";
-import { matchAccounts } from "../../src/banks/Bank.ts";
+import { matchAccounts, parse } from "../../src/banks/Bank.ts";
 import { parseLosslessJson } from "../../src/banks/money.ts";
 import {
   accountNumberIn,
@@ -80,14 +80,19 @@ export function bmoSyncResult(input: {
   fromDate: string;
   toDate: string;
 }) {
-  const accounts = linkedAccounts(
-    decode(() => JSON.parse(input.summary)),
+  const products = summaryProducts(parseLosslessJson(input.summary, []));
+  const accounts = matchAccounts(
+    products,
+    (product) => product.accountNumber,
     input.accountIds,
-  );
+    "subset",
+  ).map(({ id, account }) => linkedAccount(id, account, products));
   const result = accounts.map((account) => {
     const text = input.activity[account.id];
     if (text === undefined) throw new Error("No activity fixture for " + account.id);
-    const rows = account.card ? cardRows(text, account) : bankRows(text);
+    const rows = account.card
+      ? cardRows(parseLosslessJson(text, ["amount"]), account)
+      : bankRows(parseLosslessJson(text, []));
     return {
       id: account.id,
       transactions: transactions(rows, input.fromDate, input.toDate),
@@ -120,31 +125,27 @@ export function eqBankSyncResult(input: {
   startDate: string;
   endDate: string;
 }) {
-  const numbers = linkedAccountNumbers(
-    decode(() => accountList.parse(JSON.parse(input.accounts))),
+  const [personal, card] = matchAccounts(
+    parse(accountList, JSON.parse(input.accounts)),
+    (account) => account.accountNumber,
     input.accountIds,
+    "subset",
   );
-  const personal = decode(() =>
-    personalResponse.parse(JSON.parse(input.personalTransactions)),
-  );
+  if (!personal || !card) throw new Error("EQ Bank needs a personal account and a card");
+  const history = parse(personalResponse, JSON.parse(input.personalTransactions));
   const pages = input.cardHistoryPages.map((text) =>
-    decode(() => cardPage.parse(JSON.parse(text))),
+    parse(cardPage, JSON.parse(text)),
   );
   return asSent(
-    decode(() =>
-      buildSnapshot(
-        {
-          startDate: input.startDate,
-          endDate: input.endDate,
-          personal: {
-            accountNumber: numbers.personal,
-            transactions: personal.Data.Transaction,
-          },
-          card: { accountNumber: numbers.card, pages },
-        },
-        input.accountIds,
-      ),
-    ),
+    buildSnapshot({
+      startDate: input.startDate,
+      endDate: input.endDate,
+      personal: {
+        accountNumber: personal.account.accountNumber,
+        transactions: history.Data.Transaction,
+      },
+      card: { accountNumber: card.account.accountNumber, pages },
+    }),
   );
 }
 

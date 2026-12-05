@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { z } from "zod";
-import { accountId } from "../../../src/banks/Bank.ts";
 import { buildSnapshot } from "../../../src/banks/eq-bank/EQBank.ts";
 import type { cardPage } from "../../../src/banks/eq-bank/schemas.ts";
 
@@ -10,7 +9,6 @@ import type { cardPage } from "../../../src/banks/eq-bank/schemas.ts";
 // changes the import IDs YNAB already holds.
 const personalAccount = "1234567890";
 const cardAccount = "9876543210";
-const account = accountId(personalAccount);
 
 type CardRow = z.input<typeof cardPage>["transactions"][number];
 
@@ -38,7 +36,7 @@ function eqSnapshot(cardRows: CardRow[]) {
         transactions: [
           {
             TransactionId: "tx-personal-1",
-            Amount: { Amount: 1000, Currency: "CAD" },
+            Amount: { Amount: "1.00", Currency: "CAD" },
             CreditDebitIndicator: "Credit",
             Status: "Booked",
             BookingDateTime: "2026-10-05",
@@ -51,7 +49,6 @@ function eqSnapshot(cardRows: CardRow[]) {
         pages: [{ page: 1, pageCount: 1, transactions: cardRows }],
       },
     },
-    [account, accountId(cardAccount)],
   );
 }
 
