@@ -1,0 +1,12 @@
+{
+  "bank": "rogers-bank",
+  "kind": "posted",
+  "accounts": [{
+    "id": "734d5360-4ba4-57e9-ab13-4581a4480d71",
+    "transactions": [
+      { "importId": "YNAB:-12340:2026-10-01:1", "date": "2026-10-01", "amountMilliunits": -12340, "description": "Example Store" },
+      { "importId": "YNAB:-12340:2026-10-01:2", "date": "2026-10-01", "amountMilliunits": -12340, "description": "Another Store" },
+      { "importId": "YNAB:2430:2026-10-04:1", "date": "2026-10-04", "amountMilliunits": 2430, "description": "Example Refund" }
+    ]
+  }]
+}

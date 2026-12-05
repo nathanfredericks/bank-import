@@ -1,0 +1,234 @@
+name: bank-import
+x-chrome: &chrome
+  BROWSER_EXECUTABLE_PATH: /usr/bin/google-chrome-stable
+  BROWSER_IGNORE_DEFAULT_ARGS: --enable-unsafe-swiftshader
+  BROWSER_LAUNCH_ARGS: --use-gl=angle,--use-angle=gl
+  REBROWSER_PATCHES_RUNTIME_FIX_MODE: addBinding
+x-service: &service
+  image: ${BANK_IMPORT_IMAGE:-bank-import:local}
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 45s
+  read_only: true
+  tmpfs: [/tmp]
+  environment: &env
+    STATE_DIR: /state
+    HOME: /tmp
+services:
+  owner:
+    <<: *service
+    network_mode: host
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/owner.env
+        format: raw
+    volumes:
+      - purchase-status:/run/bank-import/mail-status:ro
+      - owner-state:/state
+      - ipc-bmo:/run/bank-import/bmo:ro
+      - ipc-rogers-bank:/run/bank-import/rogers-bank:ro
+      - ipc-eq-bank:/run/bank-import/eq-bank:ro
+      - ipc-nbdb:/run/bank-import/nbdb:ro
+      - ipc-questrade:/run/bank-import/questrade:ro
+      - ipc-tangerine:/run/bank-import/tangerine:ro
+      - ipc-amex:/run/bank-import/amex:ro
+  bmo:
+    <<: *service
+    command: [node, src/reader-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/bmo.env
+        format: raw
+    environment:
+      <<: [*env, *chrome]
+      BANK_ID: bmo
+      PROFILE_DIR: /state/profile
+      BROWSER_PROXY_SERVER: "${BMO_BROWSER_PROXY_SERVER:-}"
+    volumes:
+      - bmo-state:/state
+      - ipc-bmo:/run/bank-import/bmo
+      - ipc-writer-bmo:/run/bank-import/writer-bmo:ro
+    security_opt: [seccomp=./browser-seccomp.json]
+    shm_size: 512mb
+    labels:
+      ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
+      ofelia.job-exec.bank-import-bmo.schedule: "0 0 */4 * * *"
+      ofelia.job-exec.bank-import-bmo.command: node src/tick.ts bmo
+      ofelia.job-exec.bank-import-bmo.user: node
+      ofelia.job-exec.bank-import-bmo.no-overlap: "true"
+  rogers-bank:
+    <<: *service
+    command: [node, src/reader-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/rogers-bank.env
+        format: raw
+    environment:
+      <<: *env
+      BANK_ID: rogers-bank
+      PROFILE_DIR: /state/profile
+    volumes:
+      - rogers-bank-state:/state
+      - ipc-rogers-bank:/run/bank-import/rogers-bank
+      - ipc-writer-rogers-bank:/run/bank-import/writer-rogers-bank:ro
+    security_opt: [seccomp=./browser-seccomp.json]
+    shm_size: 512mb
+    labels:
+      ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
+      ofelia.job-exec.bank-import-rogers-bank.schedule: "0 0 */4 * * *"
+      ofelia.job-exec.bank-import-rogers-bank.command: node src/tick.ts rogers-bank
+      ofelia.job-exec.bank-import-rogers-bank.user: node
+      ofelia.job-exec.bank-import-rogers-bank.no-overlap: "true"
+  eq-bank:
+    <<: *service
+    command: [node, src/reader-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/eq-bank.env
+        format: raw
+    environment:
+      <<: [*env, *chrome]
+      BANK_ID: eq-bank
+      PROFILE_DIR: /state/profile
+      BROWSER_PROXY_SERVER: "${EQ_BROWSER_PROXY_SERVER:-}"
+    volumes:
+      - eq-bank-state:/state
+      - ipc-eq-bank:/run/bank-import/eq-bank
+      - ipc-writer-eq-bank:/run/bank-import/writer-eq-bank:ro
+    security_opt: [seccomp=./browser-seccomp.json]
+    shm_size: 512mb
+  tangerine:
+    <<: *service
+    profiles: [tangerine]
+    command: [node, src/reader-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/tangerine.env
+        format: raw
+    environment:
+      <<: [*env, *chrome]
+      BANK_ID: tangerine
+      PROFILE_DIR: /state/profile
+      BROWSER_PROXY_SERVER: "${TANGERINE_BROWSER_PROXY_SERVER:-}"
+    volumes:
+      - tangerine-state:/state
+      - ipc-tangerine:/run/bank-import/tangerine
+      - ipc-writer-tangerine:/run/bank-import/writer-tangerine:ro
+    security_opt: [seccomp=./browser-seccomp.json]
+    shm_size: 512mb
+  amex:
+    <<: *service
+    profiles: [amex]
+    command: [node, src/reader-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/amex.env
+        format: raw
+    environment:
+      <<: [*env, *chrome]
+      BANK_ID: amex
+      PROFILE_DIR: /state/profile
+      BROWSER_PROXY_SERVER: "${AMEX_BROWSER_PROXY_SERVER:-}"
+    volumes:
+      - amex-state:/state
+      - ipc-amex:/run/bank-import/amex
+      - ipc-writer-amex:/run/bank-import/writer-amex:ro
+    security_opt: [seccomp=./browser-seccomp.json]
+    shm_size: 512mb
+  nbdb:
+    <<: *service
+    command: [node, src/reader-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/nbdb.env
+        format: raw
+    environment:
+      <<: [*env, *chrome]
+      BANK_ID: nbdb
+      PROFILE_DIR: /state/profile
+      BROWSER_PROXY_SERVER: "${NBDB_BROWSER_PROXY_SERVER:-}"
+    volumes:
+      - nbdb-state:/state
+      - ipc-nbdb:/run/bank-import/nbdb
+      - ipc-writer-nbdb:/run/bank-import/writer-nbdb:ro
+    security_opt: [seccomp=./browser-seccomp.json]
+    shm_size: 512mb
+    labels:
+      ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
+      ofelia.job-exec.bank-import-nbdb.schedule: "0 0 17 * * MON-FRI"
+      ofelia.job-exec.bank-import-nbdb.command: node src/tick.ts nbdb
+      ofelia.job-exec.bank-import-nbdb.user: node
+      ofelia.job-exec.bank-import-nbdb.no-overlap: "true"
+  questrade:
+    <<: *service
+    command: [node, src/reader-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/questrade.env
+        format: raw
+    environment:
+      <<: *env
+      BANK_ID: questrade
+      PROFILE_DIR: /state/profile
+    volumes:
+      - questrade-state:/state
+      - ipc-questrade:/run/bank-import/questrade
+      - ipc-writer-questrade:/run/bank-import/writer-questrade
+    labels:
+      ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
+      ofelia.job-exec.bank-import-questrade.schedule: "0 0 * * * *"
+      ofelia.job-exec.bank-import-questrade.command: node src/tick.ts questrade
+      ofelia.job-exec.bank-import-questrade.user: node
+      ofelia.job-exec.bank-import-questrade.no-overlap: "true"
+  writer:
+    <<: *service
+    command: [node, src/writer-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/writer.env
+        format: raw
+    environment:
+      <<: *env
+      YNAB_WRITE_ENABLED: "${YNAB_WRITE_ENABLED:-false}"
+    volumes:
+      - writer-state:/state
+      - ipc-writer-bmo:/run/bank-import/writer-bmo
+      - ipc-writer-rogers-bank:/run/bank-import/writer-rogers-bank
+      - ipc-writer-eq-bank:/run/bank-import/writer-eq-bank
+      - ipc-writer-nbdb:/run/bank-import/writer-nbdb
+      - ipc-writer-questrade:/run/bank-import/writer-questrade
+      - ipc-writer-tangerine:/run/bank-import/writer-tangerine
+      - ipc-writer-amex:/run/bank-import/writer-amex
+      - ipc-writer-purchase:/run/bank-import/writer-purchase
+  mail:
+    <<: *service
+    profiles: [mail]
+    command: [node, src/mail-service.ts]
+    env_file:
+      - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/mail.env
+        format: raw
+    environment:
+      <<: *env
+      MAIL_CONSUMPTION_ENABLED: "${MAIL_CONSUMPTION_ENABLED:-false}"
+    volumes:
+      - purchase-status:/run/bank-import/mail-status
+      - mail-state:/state
+      - ipc-writer-purchase:/run/bank-import/writer-purchase:ro
+volumes:
+  purchase-status: {}
+  owner-state: {}
+  writer-state: {}
+  mail-state: {}
+  ipc-writer-purchase: {}
+  bmo-state: {}
+  ipc-bmo: {}
+  ipc-writer-bmo: {}
+  rogers-bank-state: {}
+  ipc-rogers-bank: {}
+  ipc-writer-rogers-bank: {}
+  eq-bank-state: {}
+  ipc-eq-bank: {}
+  ipc-writer-eq-bank: {}
+  nbdb-state: {}
+  ipc-nbdb: {}
+  ipc-writer-nbdb: {}
+  questrade-state: {}
+  ipc-questrade: {}
+  ipc-writer-questrade: {}
+  tangerine-state: {}
+  ipc-tangerine: {}
+  ipc-writer-tangerine: {}
+  amex-state: {}
+  ipc-amex: {}
+  ipc-writer-amex: {}
