@@ -154,13 +154,32 @@ export class NBDB extends BrowserBank {
 
   private async signIn() {
     const { username, password } = this.credentials();
-    const form = signInForm(this.page);
+    const what = "sign-in form";
+    await this.expectControl(signInScreen(this.page), what);
+    const form = await this.expectControl(signInForm(this.page), what);
+    const passwordField = await this.expectControl(
+      form.locator(passwordInput),
+      what,
+      { editable: true },
+    );
+    // The button may stay disabled until the form is filled, so it only has to be there.
+    const submit = form.getByRole("button", { name: "Sign in", exact: true });
+    if ((await submit.count()) !== 1) {
+      throw new ConnectionError("blocked", "NBDB changed its " + what + ".");
+    }
     this.stage("username");
     const userId = form
       .locator('input#username[formcontrolname="username"]')
       .filter({ visible: true });
     if (await userId.count()) {
+      await this.expectControl(userId, "User ID field", { editable: true });
       await userId.fill(username, { signal: this.signal });
+      if ((await userId.inputValue()) !== username) {
+        throw new ConnectionError(
+          "blocked",
+          "NBDB could not retain the expected User ID.",
+        );
+      }
     } else {
       // NBDB remembers the User ID; sign in only if it is the saved one.
       const remembered = signInScreen(this.page)
@@ -177,12 +196,10 @@ export class NBDB extends BrowserBank {
       }
     }
     this.stage("password");
-    await form.locator(passwordInput).fill(password, { signal: this.signal });
+    await passwordField.fill(password, { signal: this.signal });
     this.stage("submit");
     const since = this.mark();
-    await form
-      .getByRole("button", { name: "Sign in", exact: true })
-      .click({ signal: this.signal });
+    await submit.click({ signal: this.signal });
     this.stage("authentication");
     const reply = await oktaReply(
       await this.waitForResponse(isSignIn, { since }),
@@ -216,8 +233,8 @@ export class NBDB extends BrowserBank {
         .filter({ visible: true }),
     };
     const offered: (keyof typeof options)[] = [];
-    if (await options.Email.count()) offered.push("Email");
-    if (await options.Text.count()) offered.push("Text");
+    if (await this.isUsable(options.Email)) offered.push("Email");
+    if (await this.isUsable(options.Text)) offered.push("Text");
     const method = await this.chooseMfaMethod(offered);
     this.stage("delivery");
     await options[method].click({ signal: this.signal });
@@ -229,13 +246,31 @@ export class NBDB extends BrowserBank {
     const form = codeForm(this.page);
     const field = form.locator(codeInput + '[type="text"]').filter({ visible: true });
     await field.waitFor({ signal: this.signal });
+    const what = "verification code form";
+    await this.expectControl(
+      this.page.locator("app-validation-code").filter({ visible: true }),
+      what,
+    );
+    await this.expectControl(form, what);
+    await this.expectControl(field, what, { editable: true });
+    // Like the sign-in button, this one may stay disabled until a code is entered.
+    const submit = form.locator(
+      'button[data-test="validation-code-submit-button"][type="submit"]',
+    );
+    if ((await submit.count()) !== 1) {
+      throw new ConnectionError("blocked", "NBDB changed its " + what + ".");
+    }
     const code = await this.askMfaCode(method, await codeLength(field));
     await field.fill(code, { signal: this.signal });
+    if ((await field.inputValue()) !== code) {
+      throw new ConnectionError(
+        "unavailable",
+        "NBDB could not retain the complete verification code.",
+      );
+    }
     this.stage("verification");
     const since = this.mark();
-    await form
-      .locator('button[data-test="validation-code-submit-button"][type="submit"]')
-      .click({ signal: this.signal });
+    await submit.click({ signal: this.signal });
     const verified = await this.waitForResponse(isVerification, { since });
     if (verified.status() >= 400) {
       const reply = await oktaReply(verified, "verification");

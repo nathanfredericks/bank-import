@@ -19,6 +19,7 @@ export function testConfig(): Config {
     banks: { "eq-bank": { alertAccountId: "eq-card" } },
     email: [
       {
+        bank: "bmo",
         ynabAccountId: "bmo-card",
         emailAddress: "ALERTS@bmo.com",
         emailSubject: "BMO Credit Card Purchase Alert",

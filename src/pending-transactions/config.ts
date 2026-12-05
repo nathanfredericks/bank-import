@@ -7,7 +7,7 @@ const configSchema = z.object({
   bucket: z.string().min(1),
   email: z.array(
     z.object({
-      bank: z.string().optional(),
+      bank: z.enum(["bmo", "rogers-bank"]),
       ynabAccountId: z.string().min(1),
       emailAddress: z.email(),
       emailSubject: z.string().min(1),
@@ -29,12 +29,18 @@ export type Config = z.infer<typeof configSchema> & {
 export function loadConfig(): { config: Config; model: Model } {
   // The JSON parse error would quote the setting, so only its name is reported.
   const text = required("PURCHASE_CONFIG");
-  let source: z.infer<typeof configSchema>;
+  let json: unknown;
   try {
-    source = configSchema.parse(JSON.parse(text));
+    json = JSON.parse(text);
   } catch {
-    throw new Error("PURCHASE_CONFIG is invalid");
+    throw new Error("PURCHASE_CONFIG is not valid JSON");
   }
+  // Zod's issues name the field (like email.0.bank) without quoting its value.
+  const result = configSchema.safeParse(json);
+  if (!result.success) {
+    throw new Error("PURCHASE_CONFIG is invalid:\n" + z.prettifyError(result.error));
+  }
+  const source = result.data;
 
   const handoffAt = new Date(required("MAIL_HANDOFF_AT"));
   if (Number.isNaN(handoffAt.getTime()))

@@ -479,6 +479,34 @@ export abstract class BrowserBank extends Bank {
     if (code !== undefined && Object.hasOwn(table, code)) throw table[code];
   }
 
+  // True when the page shows exactly one copy of `control`, visible, enabled and not
+  // aria-disabled, and, for a field, editable.
+  protected async isUsable(control: Locator, { editable = false } = {}) {
+    return (
+      (await control.count()) === 1 &&
+      (await control.isVisible()) &&
+      (await control.isEnabled()) &&
+      (await control.getAttribute("aria-disabled")) !== "true" &&
+      (!editable || (await control.isEditable()))
+    );
+  }
+
+  // Returns `control` when it is usable (see isUsable). Otherwise the bank changed its page,
+  // which needs the owner, so the sync fails as blocked.
+  protected async expectControl(
+    control: Locator,
+    what: string,
+    { editable = false } = {},
+  ) {
+    if (!(await this.isUsable(control, { editable }))) {
+      throw new ConnectionError(
+        "blocked",
+        bankLabels[this.bank] + " changed its " + what + ".",
+      );
+    }
+    return control;
+  }
+
   // Fails the sync with `error` as soon as `locator` becomes visible.
   protected failOnSight(locator: Locator, error: ConnectionError) {
     const signal = AbortSignal.any([this.signal, this.finished.signal]);

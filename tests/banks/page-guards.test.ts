@@ -1,9 +1,9 @@
 // Unit tests for BrowserBank's page guards (refusals, failed requests, leaving the bank's site),
-// NBDB's overrides of them, NBDB's Okta error tables and its code length.
+// NBDB's overrides of them, NBDB's Okta error tables and code length, and expectControl.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import type { Page, Request, Response } from "playwright";
+import type { Locator, Page, Request, Response } from "playwright";
 import { BrowserBank } from "../../src/banks/BrowserBank.ts";
 import { ConnectionError } from "../../src/banks/connection-errors.ts";
 import { codeLengthOf, NBDB } from "../../src/banks/nbdb/NBDB.ts";
@@ -196,4 +196,63 @@ test("NBDB's code length is a whole number from 1 to 16", () => {
   for (const value of [null, "", "0", "17", "6abc", "6.5", "-6"]) {
     assert.equal(codeLengthOf(value), undefined, String(value));
   }
+});
+
+// --- expectControl ---
+
+// A Locator stand-in with the state expectControl reads.
+function fakeControl({
+  count = 1,
+  visible = true,
+  enabled = true,
+  ariaDisabled = null as string | null,
+  editable = true,
+} = {}) {
+  return {
+    count: async () => count,
+    isVisible: async () => visible,
+    isEnabled: async () => enabled,
+    getAttribute: async (name: string) =>
+      name === "aria-disabled" ? ariaDisabled : null,
+    isEditable: async () => editable,
+  } as unknown as Locator;
+}
+
+class ControlBank extends TestBank {
+  expect(control: Locator, editable = false) {
+    return this.expectControl(control, "sign-in form", { editable });
+  }
+}
+
+test("expectControl returns one usable control", async () => {
+  const bank = new ControlBank(silentFlow(), []);
+  const control = fakeControl();
+  assert.equal(await bank.expect(control), control);
+  assert.equal(await bank.expect(control, true), control);
+  // A button need not be editable.
+  assert.ok(await bank.expect(fakeControl({ editable: false })));
+});
+
+test("expectControl fails as blocked when the control changed", async () => {
+  const bank = new ControlBank(silentFlow(), []);
+  const changed = [
+    fakeControl({ count: 0 }),
+    fakeControl({ count: 2 }),
+    fakeControl({ visible: false }),
+    fakeControl({ enabled: false }),
+    fakeControl({ ariaDisabled: "true" }),
+  ];
+  for (const control of changed) {
+    await assert.rejects(
+      bank.expect(control),
+      (error: unknown) =>
+        error instanceof ConnectionError &&
+        error.reason === "blocked" &&
+        error.message === "Rogers Bank changed its sign-in form.",
+    );
+  }
+  await assert.rejects(
+    bank.expect(fakeControl({ editable: false }), true),
+    (error: unknown) => error instanceof ConnectionError && error.reason === "blocked",
+  );
 });

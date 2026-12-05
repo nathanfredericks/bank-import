@@ -129,7 +129,7 @@ Shell (read by Compose): `BANK_SECRET_DIR`, `BANK_IMPORT_IMAGE` (default `bank-i
 | writer | `YNAB_EQ_CUTOFF_DATE`, `YNAB_TANGERINE_CUTOFF_DATE`, `YNAB_AMEX_CUTOFF_DATE` | yes when that bank is in the map | Cutoff date |
 | writer | `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` | no | Payee matching; off without a key and model. The URL defaults to `https://api.openai.com/v1` |
 | writer | `PAYMENT_PROCESSORS` | no | Comma-separated names stripped from merchants, e.g. `Square,Shopify` |
-| mail | `PURCHASE_CONFIG` | yes | JSON `{bucket, email: [{bank?, ynabAccountId, emailAddress, emailSubject, last4}], banks: {"eq-bank": {alertAccountId}}}` |
+| mail | `PURCHASE_CONFIG` | yes | JSON `{bucket, email: [{bank, ynabAccountId, emailAddress, emailSubject, last4}], banks: {"eq-bank": {alertAccountId}}}`. Every `email` row needs `bank`: `"bmo"` or `"rogers-bank"`; a missing one stops the service at startup |
 | mail | `MAIL_HANDOFF_AT` | yes | ISO time; only mail sent after it is read |
 | mail | `OPENAI_API_KEY`, `OPENAI_MODEL` | yes | Decodes every alert |
 | mail | `OPENAI_BASE_URL` | no | Defaults to `https://api.openai.com/v1` |

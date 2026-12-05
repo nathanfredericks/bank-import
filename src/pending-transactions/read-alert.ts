@@ -106,18 +106,13 @@ export async function readAlert(
 
 // The email routes from PURCHASE_CONFIG, plus EQ Bank's fixed alert.
 function allRoutes(config: Config): Route[] {
-  const routes: Route[] = config.email.flatMap((row) => {
-    // Rows carried over from the Go importer have no bank; those are BMO cards.
-    const bank = row.bank ?? "bmo";
-    if (bank !== "bmo" && bank !== "rogers-bank") return [];
-    return {
-      bank,
-      accountId: row.ynabAccountId,
-      sender: row.emailAddress.toLowerCase(),
-      subject: row.emailSubject,
-      last4: row.last4,
-    };
-  });
+  const routes: Route[] = config.email.map((row) => ({
+    bank: row.bank,
+    accountId: row.ynabAccountId,
+    sender: row.emailAddress.toLowerCase(),
+    subject: row.emailSubject,
+    last4: row.last4,
+  }));
   routes.push({
     bank: "eq-bank",
     accountId: config.banks["eq-bank"].alertAccountId,

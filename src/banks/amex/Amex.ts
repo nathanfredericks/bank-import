@@ -223,26 +223,38 @@ export class Amex extends BrowserBank {
     if (await visible(page.getByRole("dialog")).count()) {
       actionRequiredAtBank("amex");
     }
-    const form = loginForm(page);
-    const { username, password } = this.credentials();
-    await visible(form.locator("#eliloUserID")).fill(username, { signal });
-    this.stage("password");
-    await visible(form.locator('#eliloPassword[type="password"]')).fill(
-      password,
-      { signal },
+    const form = await this.expectControl(loginForm(page), "sign-in form");
+    const userField = await this.expectControl(
+      visible(form.locator("#eliloUserID")),
+      "user ID field",
+      { editable: true },
     );
+    const passwordField = await this.expectControl(
+      visible(form.locator('#eliloPassword[type="password"]')),
+      "password field",
+      { editable: true },
+    );
+    const submit = await this.expectControl(
+      visible(form.locator('#loginSubmit[type="submit"]')),
+      "sign-in button",
+    );
+    const { username, password } = this.credentials();
+    await userField.fill(username, { signal });
+    this.stage("password");
+    await passwordField.fill(password, { signal });
     this.stage("submit");
     this.credentialsSubmitted = true;
-    await visible(form.locator('#loginSubmit[type="submit"]')).click({
-      signal,
-    });
+    await submit.click({ signal });
   }
 
   // Amex says the code is only sent to the channel chosen here, so the owner picks it.
   private async requestCode() {
     const signal = this.signal;
     this.stage("methods");
-    const form = moduleForm(this.page, "identity-components-otp");
+    const form = await this.expectControl(
+      moduleForm(this.page, "identity-components-otp"),
+      "verification method form",
+    );
     let email: Locator | undefined;
     for (const radio of await visible(
       form.locator('input[type="radio"]'),
@@ -257,41 +269,52 @@ export class Amex extends BrowserBank {
     await this.chooseMfaMethod(["Email"]);
     await email.check({ signal });
     this.stage("delivery");
-    await form
-      .getByRole("button", { name: "Continue", exact: true })
-      .click({ signal });
+    const next = await this.expectControl(
+      form.getByRole("button", { name: "Continue", exact: true }),
+      "verification method form",
+    );
+    await next.click({ signal });
   }
 
   private async enterCode() {
     this.stage("code");
+    const field = await this.expectControl(
+      codeField(this.page),
+      "verification code field",
+      { editable: true },
+    );
     const code = await this.askMfaCode("Email", 6);
-    await codeField(this.page).fill(code, { signal: this.signal });
+    await field.fill(code, { signal: this.signal });
     this.stage("verification");
-    await question(this.page)
-      .getByRole("button", { name: "Continue", exact: true })
-      .click({ signal: this.signal });
+    const next = await this.expectControl(
+      question(this.page).getByRole("button", { name: "Continue", exact: true }),
+      "verification code form",
+    );
+    await next.click({ signal: this.signal });
   }
 
   // Continuing with "trust this device" unchecked goes straight back to sign-in, without enrolling.
   private async declineTrust() {
-    const form = moduleForm(this.page, "trust");
-    const heading = form.getByRole("heading", {
-      name: "Security Verification: Trust Device",
-      exact: true,
-    });
-    const trust = visible(form.locator('#trustDevice[type="checkbox"]'));
-    const deviceName = visible(form.locator("#device-name-input"));
-    if (
-      (await heading.count()) !== 1 ||
-      (await trust.count()) !== 1 ||
-      (await deviceName.count()) !== 1 ||
-      (await trust.isChecked())
-    ) {
-      actionRequiredAtBank("amex");
-    }
-    await form
-      .getByRole("button", { name: "Continue", exact: true })
-      .click({ signal: this.signal });
+    const what = "trust device form";
+    const form = await this.expectControl(moduleForm(this.page, "trust"), what);
+    await this.expectControl(
+      form.getByRole("heading", {
+        name: "Security Verification: Trust Device",
+        exact: true,
+      }),
+      what,
+    );
+    const trust = await this.expectControl(
+      visible(form.locator('#trustDevice[type="checkbox"]')),
+      what,
+    );
+    await this.expectControl(visible(form.locator("#device-name-input")), what);
+    if (await trust.isChecked()) actionRequiredAtBank("amex");
+    const next = await this.expectControl(
+      form.getByRole("button", { name: "Continue", exact: true }),
+      what,
+    );
+    await next.click({ signal: this.signal });
   }
 
   protected async readAccounts(dashboard: Response) {
@@ -364,6 +387,12 @@ function codeField(page: Page) {
     .and(question(page).getByLabel("Verification Code", { exact: true }))
     .filter({ visible: true });
 }
+// The one-time code input, labelled "Verification Code", relative to its question form.
+function codeInput(page: Page) {
+  return page
+    .locator('#question-input[autocomplete="one-time-code"]')
+    .and(page.getByLabel("Verification Code", { exact: true }));
+}
 
 function signInScreens(page: Page): Record<Screen | "question", Locator> {
   return {
@@ -371,10 +400,11 @@ function signInScreens(page: Page): Record<Screen | "question", Locator> {
     methods: moduleForm(page, "identity-components-otp"),
     code: codeField(page),
     trust: moduleForm(page, "trust"),
-    // Any other verification question needs the owner.
+    // Any other verification question needs the owner, including the code input under
+    // a different label.
     question: question(page).filter({
       has: page.locator("input"),
-      hasNot: page.locator('#question-input[autocomplete="one-time-code"]'),
+      hasNot: codeInput(page),
     }),
   };
 }
