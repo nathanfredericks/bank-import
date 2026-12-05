@@ -9,7 +9,7 @@ import {
 } from "../../helpers/banks.ts";
 
 // Golden: the raw NBDB portfolio summary → the full sync result sent to YNAB import.
-// Balances are rounded with Math.round(dollars * 1000), and -0 becomes 0.
+// Balances are rounded with Math.round(dollars * 1000); JSON serializes -0 as 0.
 const accounts = ["5ABC12", "5ABC13", "5ABC14", "5ABC15", "5ABC16"];
 const expected = JSON.parse(readFixture("banks/nbdb/sync-result.json"));
 

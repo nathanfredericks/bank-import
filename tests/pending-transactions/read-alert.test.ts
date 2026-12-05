@@ -12,8 +12,8 @@ test("BMO, Rogers and EQ alerts are decoded by the model", async (t) => {
   const requests = fakeModel(
     t,
     answer("18.54", "CORNER CAFE"),
-    answer("1124.94", "EXAMPLE STORE, INC.", "2026-11-07"),
-    answer("12.34", ""),
+    answer("1124.94", "EXAMPLE STORE, INC.", "2026-11-07", "1234"),
+    answer("12.34", "", null, null),
   );
   assert.deepEqual(await read(fixture("bmo.eml")), {
     kind: "pending",
@@ -59,7 +59,8 @@ test("BMO, Rogers and EQ alerts are decoded by the model", async (t) => {
   );
   assert.match(sent.input, /^YOUR PURCHASE WAS APPROVED Amount:\$18\.54 Credit card:Ending in 4321 At:SQ \*CORNER CAFE/);
   assert.equal(sent.store, false);
-  assert.deepEqual(sent.text.format.schema.required, ["amount", "merchant", "date"]);
+  assert.deepEqual(sent.text.format.schema.required, ["amount", "merchant", "date", "cardLast4"]);
+  assert.ok(sent.text.format.schema.properties.cardLast4.description);
 });
 
 test("without payment processors the prompt is the first sentence only", async (t) => {
@@ -159,8 +160,8 @@ test("answers the model can't give again are held", async (t) => {
     t,
     { status: 400, json: { error: "bad request" } },
     modelReply("not json"),
-    modelReply({ amount: "18.54", date: null }),
-    modelReply({ amount: 18.54, merchant: "CAFE", date: null }),
+    modelReply({ amount: "18.54", date: null, cardLast4: "4321" }),
+    modelReply({ amount: 18.54, merchant: "CAFE", date: null, cardLast4: "4321" }),
     { json: { output: [] } },
   );
   for (let i = 0; i < 5; i++) {
@@ -170,39 +171,73 @@ test("answers the model can't give again are held", async (t) => {
   }
 });
 
-test("the card's last 4 digits pick the account, and anything unclear is held", async (t) => {
-  const requests = fakeModel(t, answer("18.54"));
+test("the card's last 4 digits from the model pick the account, and anything unclear is held", async (t) => {
   const config = testConfig();
   config.email.push({ ...config.email[0]!, ynabAccountId: "bmo-other", last4: ["9876"] });
-  const pick = async (body: string) => {
-    const alert = await read(email({ body }), config);
-    return alert.kind === "pending" ? alert.transaction.accountId : alert.kind;
-  };
-  assert.equal(await pick(bmoBody), "bmo-card");
-  assert.equal(await pick(bmoBody.replace("4321", "9876")), "bmo-other");
-  assert.equal(await pick(bmoBody + " Also ending in 9876."), "held");
-  assert.equal(await pick(bmoBody.replace("4321", "5555")), "held");
-  assert.equal(await pick(bmoBody.replace("4321", "54321")), "held");
-  assert.equal(requests.length, 2);
-
-  // A route without last 4 digits always matches, so it can't share an address with another.
+  // A route without last 4 digits never matches a card alert.
   config.email.push({ ...config.email[0]!, ynabAccountId: "bmo-any", last4: [] });
-  assert.equal(await pick(bmoBody), "held");
+  const cases: [string, string | null, string][] = [
+    [bmoBody, "4321", "bmo-card"],
+    [bmoBody.replace("4321", "9876"), "9876", "bmo-other"],
+    // The digits must be written in the email, as a number of their own.
+    [bmoBody, "9876", "held"],
+    [bmoBody.replace("4321", "54321"), "4321", "held"],
+    [bmoBody.replace("$18.54", "$4321.00").replace("4321 At", "9999 At"), "4321", "held"],
+    [bmoBody.replace("$18.54", "$4,321.00").replace("4321 At", "9999 At"), "4321", "held"],
+    // No route lists these digits, or the model found none.
+    [bmoBody.replace("4321", "5555"), "5555", "held"],
+    [bmoBody, null, "held"],
+  ];
+  fakeModel(t, ...cases.map(([, last4]) => answer("18.54", "CAFE", null, last4)));
+  for (const [body, , expected] of cases) {
+    const alert = await read(email({ body }), config);
+    assert.equal(alert.kind === "pending" ? alert.transaction.accountId : alert.kind, expected);
+  }
+});
 
-  // Routes from different banks make the issue's bank unknown.
-  config.email = [config.email[0]!, { ...config.email[1]!, emailAddress: "alerts@bmo.com", emailSubject: "BMO Credit Card Purchase Alert", last4: ["4321"] }];
+test("card alerts whose routes list no last 4 digits are held before the model", async (t) => {
+  const requests = fakeModel(t, answer("18.54"));
+  const config = testConfig();
+  config.email[0]!.last4 = [];
+  assert.deepEqual(await read(email(), config), {
+    kind: "held",
+    reason: "no route lists the card's last 4 digits",
+    bank: "bmo",
+  });
+  assert.equal(requests.length, 0);
+});
+
+test("routes from different banks for one card make the issue's bank unknown", async (t) => {
+  fakeModel(t, answer("18.54"));
+  const config = testConfig();
+  config.email[1] = { ...config.email[1]!, emailAddress: "alerts@bmo.com", emailSubject: "BMO Credit Card Purchase Alert", last4: ["4321"] };
   const alert = await read(email(), config);
+  assert.equal(alert.kind, "held");
   assert.equal("bank" in alert && alert.bank, "unknown");
 });
 
-test("the model's date is used only within the 31 days before the email was sent", async (t) => {
-  const dates = ["2026-10-08", "2026-11-08", "2026-10-07", "2026-11-09", "2026-02-30", "Nov 7"];
-  fakeModel(t, ...dates.map((date) => answer("18.54", "CAFE", date)));
+const rogersAlert = email({
+  sender: "notifications@rogersbank.com",
+  subject: "Purchase Notification",
+  body: "A purchase of $18.54 on Nov 07, 2026 on your credit card ending in 1234.",
+});
+
+test("a Rogers alert's own date is used only within the 31 days before the email was sent", async (t) => {
+  const dates = ["2026-10-08", "2026-11-08", "2026-10-07", "2026-11-09", "2026-02-30", "Nov 7", null];
+  fakeModel(t, ...dates.map((date) => answer("18.54", "CAFE", date, "1234")));
   const used = [];
   for (const _ of dates) {
-    const alert = await read(email());
+    const alert = await read(rogersAlert);
     used.push(alert.kind === "pending" ? alert.transaction.date : alert.kind);
   }
   // The email was sent at 22:30 on Nov 8 in Halifax.
-  assert.deepEqual(used, ["2026-10-08", "2026-11-08", "2026-11-08", "2026-11-08", "2026-11-08", "2026-11-08"]);
+  assert.deepEqual(used, ["2026-10-08", "2026-11-08", "2026-11-08", "2026-11-08", "2026-11-08", "2026-11-08", "2026-11-08"]);
+});
+
+test("BMO and EQ alerts are dated by when the email was sent", async (t) => {
+  fakeModel(t, answer("18.54", "CAFE", "2026-11-01"), answer("18.54", "", "2026-11-01", null));
+  const bmo = await read(email());
+  assert.equal(bmo.kind === "pending" && bmo.transaction.date, "2026-11-08");
+  const eq = await read(email({ sender: "alert@eqbank.ca", subject: "Purchase made on your EQ Bank Card" }));
+  assert.equal(eq.kind === "pending" && eq.transaction.date, "2026-11-08");
 });

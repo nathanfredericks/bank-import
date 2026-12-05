@@ -3,7 +3,7 @@ import type { Page, Response, Route } from "playwright";
 import { halifaxWindow } from "../../shared/dates.ts";
 import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { occurrenceImportId, parse } from "../Bank.ts";
-import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
+import { BrowserBank, captchaChallenge, type Endpoint } from "../BrowserBank.ts";
 import {
   checkStatus,
   ConnectionError,
@@ -23,8 +23,6 @@ const api = "https://selfserve.apis.rogersbank.com";
 // The signed-in page loads these two itself; either one proves the session is open.
 const accountPath =
   /^\/corebank\/v1\/account\/(\d+)\/customer\/(\d+)\/(detail|transactions)$/;
-
-const captcha = 'iframe[src^="https://www.google.com/recaptcha/api2/bframe"]';
 
 export class RogersBank extends BrowserBank {
   protected readonly bank = "rogers-bank";
@@ -55,7 +53,7 @@ export class RogersBank extends BrowserBank {
   // Returns the first account data response, signing in and verifying a code when needed.
   protected async login() {
     this.failOnSight(
-      this.page.locator(captcha),
+      this.page.locator(captchaChallenge),
       new ConnectionError(
         "blocked",
         "Rogers Bank requires a browser security check.",
@@ -158,6 +156,9 @@ export class RogersBank extends BrowserBank {
   protected async readAccounts(summary: Response) {
     const [, accountNumber, customerId] =
       accountPath.exec(new URL(summary.url()).pathname) ?? incomplete();
+    // The address names the one linked account; once it matches, the bank has connected.
+    this.matchAccounts([accountNumber ?? ""], (n) => n);
+    this.connected();
     this.stage("history");
     const base = `${api}/corebank/v1/account/${accountNumber}/customer/${customerId}`;
 

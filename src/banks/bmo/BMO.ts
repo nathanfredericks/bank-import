@@ -245,6 +245,7 @@ export class BMO extends BrowserBank {
         timeout: 15_000,
       });
     }
+    this.connected();
     this.stage("history");
     this.progress("Reading BMO account activity.");
 

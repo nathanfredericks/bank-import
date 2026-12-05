@@ -204,7 +204,7 @@ function unexpected(step: string) {
 }
 
 // The one Canadian-dollar total equity, rounded to the nearest milliunit.
-export function cadEquity(combined: z.output<typeof balances>["combinedBalances"]) {
+function cadEquity(combined: z.output<typeof balances>["combinedBalances"]) {
   const [cad, otherCad] = combined.filter((balance) => balance.currency === "CAD");
   if (!cad || otherCad) {
     throw new ConnectionError(

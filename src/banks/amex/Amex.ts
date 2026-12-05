@@ -9,7 +9,7 @@ import {
 } from "../../shared/dates.ts";
 import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { hashedImportId, parse } from "../Bank.ts";
-import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
+import { BrowserBank, captchaChallenge, type Endpoint } from "../BrowserBank.ts";
 import {
   checkStatus,
   ConnectionError,
@@ -32,17 +32,14 @@ const usLoginPath = "/en-us/account/login";
 const canadianLoginPath = "/en-ca/account/login";
 const screenTimeout = 30_000;
 const pageSize = 100;
-
-// A visible reCAPTCHA challenge. The invisible v3 anchor frame is on every page and is ignored.
-const captcha = 'iframe[src^="https://www.google.com/recaptcha/api2/bframe"]';
 const inactivityNotice =
   "For your safety, we logged you out automatically after 5 minutes of inactivity. " +
   "Please log in again.";
 
 type Screen = "login" | "methods" | "code" | "trust";
 
-export type AmexCard = z.infer<typeof card>;
-export type AmexPage = z.infer<typeof activityPage>;
+type AmexCard = z.infer<typeof card>;
+type AmexPage = z.infer<typeof activityPage>;
 
 export class Amex extends BrowserBank {
   protected readonly bank = "amex";
@@ -80,22 +77,15 @@ export class Amex extends BrowserBank {
         );
       }
     };
-    const onRequestFailed = (request: Request) => {
-      if (this.credentialsSubmitted && request.url() === loginEndpoint) {
-        this.stopWith(
-          new ConnectionError(
-            "unavailable",
-            "The American Express sign-in request did not complete.",
-          ),
-        );
-      }
-    };
     this.page.on("response", onResponse);
-    this.page.on("requestfailed", onRequestFailed);
     this.stopWatching = () => {
       this.page.off("response", onResponse);
-      this.page.off("requestfailed", onRequestFailed);
     };
+  }
+
+  // Once our credentials are submitted, a login request that gets no answer fails the sync.
+  protected override failsOnRequestFailure(request: Request) {
+    return this.credentialsSubmitted && request.url() === loginEndpoint;
   }
 
   protected override async cleanUpTab() {
@@ -105,7 +95,7 @@ export class Amex extends BrowserBank {
   // Moves through whichever sign-in screens the bank shows until the dashboard opens.
   protected async login() {
     this.failOnSight(
-      this.page.locator(captcha),
+      this.page.locator(captchaChallenge),
       new ConnectionError(
         "blocked",
         "American Express requires a browser security check.",
@@ -158,6 +148,13 @@ export class Amex extends BrowserBank {
       screen = await this.nextScreen([], { summary: true, since });
     }
     if (typeof screen === "string") unexpectedPage("amex");
+    // The dashboard response proves sign-in only once the page itself is on the dashboard
+    // site; its navigation can commit a moment after the response arrives.
+    await this.page.waitForURL((url) => url.origin === global, {
+      waitUntil: "commit",
+      signal: this.signal,
+      timeout: screenTimeout,
+    });
     return screen;
   }
 
@@ -302,6 +299,7 @@ export class Amex extends BrowserBank {
       dashboardCards(await dashboard.text()),
       (card) => card.account_key,
     );
+    this.connected();
     this.stage("history");
     const accounts = [];
     for (const match of cards) {

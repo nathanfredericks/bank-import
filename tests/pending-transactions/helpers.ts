@@ -63,8 +63,14 @@ export function email({
   ].join("\r\n");
 }
 
-export function answer(amount: string, merchant = "CORNER CAFE", date: string | null = null) {
-  return modelReply({ amount, merchant, date });
+// The model's answer; the card digits default to those in bmoBody.
+export function answer(
+  amount: string,
+  merchant = "CORNER CAFE",
+  date: string | null = null,
+  cardLast4: string | null = "4321",
+) {
+  return modelReply({ amount, merchant, date, cardLast4 });
 }
 
 // A Responses API reply whose text is `value` as JSON (or as written when it is a string).

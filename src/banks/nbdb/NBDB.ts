@@ -1,5 +1,5 @@
 // NBDB (National Bank Direct Brokerage): signs in on client.bnc.ca and reads each account's Canadian-dollar total.
-import type { Locator, Page, Response } from "playwright";
+import type { Locator, Page, Request, Response } from "playwright";
 import type { BalancesSyncResult } from "../../shared/sync-result.ts";
 import { parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
@@ -18,12 +18,15 @@ export class NBDB extends BrowserBank {
   protected readonly bank = "nbdb";
   protected readonly home = site + "/nbdb/home";
 
-  // Okta error codes.
-  protected override readonly authErrors = {
+  // Okta error codes in a sign-in reply.
+  protected readonly signInErrors = {
     E0000004: new ConnectionError(
       "credentials",
       "NBDB did not accept the saved username or password.",
     ),
+  };
+  // Okta error codes in a verification reply.
+  protected readonly verificationErrors = {
     E0000068: new ConnectionError(
       "unavailable",
       "NBDB verification failed: rejected the code.",
@@ -41,6 +44,29 @@ export class NBDB extends BrowserBank {
     if (isVerification(response)) return "verification";
     if (isWealthSession(response)) return "session";
     if (isSummary(response)) return "account-summary";
+  }
+
+  // Okta answers a bad login or code with an error code, which signIn() and enterCode() read.
+  protected override classifiesOwnReply(endpoint: Endpoint) {
+    return endpoint === "sign-in" || endpoint === "verification";
+  }
+
+  // The bank cancels its first summary request while it opens the session, so only
+  // sign-in, verification and the wealth session count.
+  protected override failsOnRequestFailure(request: Request) {
+    return (
+      isPostTo(request, auth) ||
+      isPostTo(request, wealth + "/users/session") ||
+      isVerificationRequest(request)
+    );
+  }
+
+  // NBDB leaving its own sites is treated as the bank being unavailable.
+  protected override leftSite() {
+    return new ConnectionError(
+      "unavailable",
+      "NBDB left the expected sign-in or portfolio site.",
+    );
   }
 
   // NBDB asks about optional tracking at any time; Playwright refuses it whenever it covers an action.
@@ -163,7 +189,7 @@ export class NBDB extends BrowserBank {
       "sign-in",
     );
     if ("errorCode" in reply) {
-      this.checkAuth(reply.errorCode);
+      this.checkAuth(reply.errorCode, this.signInErrors);
       throw new ConnectionError(
         "unavailable",
         `NBDB sign-in failed with ${reply.errorCode}.`,
@@ -219,7 +245,7 @@ export class NBDB extends BrowserBank {
           `NBDB verification returned status ${reply.status}.`,
         );
       }
-      this.checkAuth(reply.errorCode);
+      this.checkAuth(reply.errorCode, this.verificationErrors);
       throw new ConnectionError(
         "unavailable",
         `NBDB verification failed: ${reply.errorCode}.`,
@@ -230,7 +256,11 @@ export class NBDB extends BrowserBank {
 
   protected async readAccounts(summary: Response) {
     const found = portfolioAccounts(await this.readJson(summary));
-    return buildSyncResult(this.matchAccounts(found, (account) => account.acctNo));
+    const result = buildSyncResult(
+      this.matchAccounts(found, (account) => account.acctNo),
+    );
+    this.connected();
+    return result;
   }
 
   // NBDB's wealth bearer lives in the page's memory. Keeping the signed-in tab open leaves
@@ -255,31 +285,35 @@ export class NBDB extends BrowserBank {
   }
 }
 
-function endpoint(response: Response) {
-  const url = new URL(response.url());
+function endpoint(request: Request) {
+  const url = new URL(request.url());
   return url.origin + url.pathname;
 }
-function isPost(response: Response) {
-  return response.request().method() === "POST";
+function isPostTo(request: Request, address: string) {
+  return request.method() === "POST" && endpoint(request) === address;
 }
-function isSignIn(response: Response) {
-  return isPost(response) && endpoint(response) === auth;
-}
-function isVerification(response: Response) {
-  const url = endpoint(response);
+function isVerificationRequest(request: Request) {
+  const url = endpoint(request);
   return (
-    isPost(response) &&
+    request.method() === "POST" &&
     url.startsWith(auth + "/factors/") &&
     url.endsWith("/verify")
   );
 }
+function isSignIn(response: Response) {
+  return isPostTo(response.request(), auth);
+}
+function isVerification(response: Response) {
+  return isVerificationRequest(response.request());
+}
 function isWealthSession(response: Response) {
-  return isPost(response) && endpoint(response) === wealth + "/users/session";
+  return isPostTo(response.request(), wealth + "/users/session");
 }
 function isSummary(response: Response) {
+  const request = response.request();
   return (
-    response.request().method() === "GET" &&
-    endpoint(response) === wealth + "/portfolios/summary"
+    request.method() === "GET" &&
+    endpoint(request) === wealth + "/portfolios/summary"
   );
 }
 // Before sign-in, the bank refusing the saved session only means the sign-in form will follow.
@@ -373,14 +407,22 @@ function codeField(page: Page) {
 
 // The field's maxlength is the exact length of the code NBDB sends.
 async function codeLength(field: Locator) {
-  const length = parseInt((await field.getAttribute("maxlength")) ?? "", 10);
-  if (!(length >= 1 && length <= 16)) {
+  const length = codeLengthOf(await field.getAttribute("maxlength"));
+  if (length === undefined) {
     throw new ConnectionError(
       "unavailable",
       "NBDB did not disclose a supported verification code length.",
     );
   }
   return length;
+}
+
+// A maxlength attribute as a code length: a whole number from 1 to 16, or undefined.
+export function codeLengthOf(maxlength: string | null) {
+  const length = Number(maxlength ?? "");
+  return Number.isInteger(length) && length >= 1 && length <= 16
+    ? length
+    : undefined;
 }
 
 // The accounts listed in a portfolio summary response.

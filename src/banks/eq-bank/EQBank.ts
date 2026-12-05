@@ -100,6 +100,7 @@ export class EQBank extends BrowserBank {
       "subset",
     );
     if (!personal || !card || others.length) incomplete();
+    this.connected();
     this.stage("history");
     const { fromDate: startDate, toDate: endDate } = halifaxWindow(90);
 
@@ -245,8 +246,8 @@ function cardTransactions(input: Input, account: string) {
         : null,
       { amount: row.amount.amount, currencyCd: row.amount.currencyCd },
     ])
-      .replaceAll(" ", "\\u2028")
-      .replaceAll(" ", "\\u2029");
+      .replaceAll("\u2028", "\\u2028")
+      .replaceAll("\u2029", "\\u2029");
     const occurrence = (occurrences.get(seed) ?? 0) + 1;
     occurrences.set(seed, occurrence);
     // Pending rows still take an occurrence number so a posted row keeps its ID after settling.

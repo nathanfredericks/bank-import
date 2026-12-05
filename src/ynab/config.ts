@@ -17,7 +17,7 @@ const accountMaps = z.partialRecord(
   z.record(z.uuid(), z.string().min(1).nullable()),
 );
 
-export type BankSettings = {
+type BankSettings = {
   accountMap: Record<string, string | null>;
   cutoffDate?: string;
 };

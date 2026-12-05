@@ -8,7 +8,7 @@ import {
 } from "../../shared/dates.ts";
 import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { hashedImportId, parse } from "../Bank.ts";
-import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
+import { BrowserBank, captchaChallenge, type Endpoint } from "../BrowserBank.ts";
 import {
   checkStatus,
   ConnectionError,
@@ -33,12 +33,9 @@ const approved = "I've approved in Tangerine app";
 // Amounts and ids arrive as JSON numbers; they are read as the bank wrote them.
 const lossless = ["amount", "originalAmount", "id"];
 
-// A visible reCAPTCHA challenge. The invisible v3 anchor frame is on every page and is ignored.
-const captcha = 'iframe[src^="https://www.google.com/recaptcha/api2/bframe"]';
-
 type Screen = "login" | "password" | "code" | "approval";
 
-export type ActivityPage = z.infer<typeof activityPage>;
+type ActivityPage = z.infer<typeof activityPage>;
 type Account = z.infer<typeof accountSummary>["accounts"][number];
 
 export class Tangerine extends BrowserBank {
@@ -73,24 +70,17 @@ export class Tangerine extends BrowserBank {
         );
       }
     };
-    const watched = [summaryPath, activityPath, ...authPaths];
-    const onRequestFailed = (request: Request) => {
-      const { origin, pathname } = new URL(request.url());
-      if (this.signingIn && origin === api && watched.includes(pathname)) {
-        this.stopWith(
-          new ConnectionError(
-            "unavailable",
-            "A Tangerine request did not complete.",
-          ),
-        );
-      }
-    };
     this.page.on("response", onResponse);
-    this.page.on("requestfailed", onRequestFailed);
     this.stopWatching = () => {
       this.page.off("response", onResponse);
-      this.page.off("requestfailed", onRequestFailed);
     };
+  }
+
+  // Once sign-in starts, a sign-in, summary or activity request that gets no answer fails the sync.
+  protected override failsOnRequestFailure(request: Request) {
+    const { origin, pathname } = new URL(request.url());
+    const watched = [summaryPath, activityPath, ...authPaths];
+    return this.signingIn && origin === api && watched.includes(pathname);
   }
 
   protected override async cleanUpTab() {
@@ -99,7 +89,7 @@ export class Tangerine extends BrowserBank {
 
   // Returns the account summary response, signing in first when the saved session is gone.
   protected async login() {
-    this.failOnSight(this.page.locator(captcha), securityCheck());
+    this.failOnSight(this.page.locator(captchaChallenge), securityCheck());
     let found = await this.nextScreen(["login"]);
     if (found === "login") {
       // Sign in from the login page itself, not from the form under the accounts route.
@@ -221,6 +211,7 @@ export class Tangerine extends BrowserBank {
       accountsIn(await this.readJson(summary, { lossless })),
       (account) => account.number,
     );
+    this.connected();
     const pages = await this.readActivityPages(
       accounts.map(({ account }) => account.number),
     );

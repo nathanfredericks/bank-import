@@ -69,8 +69,8 @@ test("BMO, Rogers and EQ alerts are posted once and tagged written", async (t) =
   fakeModel(
     t,
     answer("18.54", "CORNER CAFE"),
-    answer("1124.94", "EXAMPLE STORE, INC.", "2026-11-07"),
-    answer("12.34", ""),
+    answer("1124.94", "EXAMPLE STORE, INC.", "2026-11-07", "1234"),
+    answer("12.34", "", null, null),
   );
   const { add, state, scan, writes } = setup(t);
   add("0", fixture("bmo.eml"));

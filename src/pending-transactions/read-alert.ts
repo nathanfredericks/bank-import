@@ -51,14 +51,12 @@ export async function readAlert(
   if (sent < config.handoffAt)
     return { kind: "held", reason: "sent before MAIL_HANDOFF_AT" };
 
+  // Only EQ's alert is routed without card digits; a card route with none can never match.
+  if (!routes.some((route) => route.bank === "eq-bank" || route.last4.length))
+    return { kind: "held", reason: "no route lists the card's last 4 digits", bank };
+
   // mailparser turns an HTML-only email into text.
   const text = (email.text ?? "").replace(/\s+/g, " ").trim();
-  const matches = routes.filter(
-    (route) => !route.last4.length || route.last4.some((last4) => hasNumber(text, last4)),
-  );
-  const [route] = matches;
-  if (matches.length !== 1 || !route)
-    return { kind: "held", reason: "matches " + matches.length + " accounts", bank };
 
   let answer: Answer;
   try {
@@ -73,8 +71,20 @@ export async function readAlert(
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     if (worthRetrying(error)) return { kind: "retry", reason };
-    return { kind: "held", reason, bank: route.bank };
+    return { kind: "held", reason, bank };
   }
+
+  // The card's last 4 digits pick the account. The model reads them, so they must be
+  // written in the email; EQ Bank's single alert account needs none.
+  const last4 = answer.cardLast4;
+  const cardInEmail = last4 !== null && hasCardNumber(text, last4);
+  const matches = routes.filter(
+    (route) =>
+      route.bank === "eq-bank" || (cardInEmail && route.last4.includes(last4)),
+  );
+  const [route] = matches;
+  if (matches.length !== 1 || !route)
+    return { kind: "held", reason: "matches " + matches.length + " accounts", bank };
 
   // The model can misread or invent an amount, so it must be written in the email.
   if (!hasNumber(withoutThousandsCommas(text), answer.amount))
@@ -86,7 +96,7 @@ export async function readAlert(
     messageId,
     bank: route.bank,
     accountId: route.accountId,
-    date: transactionDate(answer.date, sent),
+    date: transactionDate(route.bank, answer.date, sent),
     amountMilliunits: -milliunits,
   };
   const merchant = answer.merchant.trim();
@@ -151,8 +161,13 @@ const jsonSchema = {
       type: ["string", "null"],
       description: "The transaction date as YYYY-MM-DD when the alert states one, otherwise null",
     },
+    cardLast4: {
+      type: ["string", "null"],
+      description:
+        "The last 4 digits of the card as written in the alert, like 1234, or null when the alert shows none",
+    },
   },
-  required: ["amount", "merchant", "date"],
+  required: ["amount", "merchant", "date", "cardLast4"],
   additionalProperties: false,
 };
 
@@ -161,6 +176,8 @@ const answerSchema = z.object({
   merchant: z.string(),
   // A date the model got wrong is not worth holding the email for.
   date: z.iso.date().nullable().catch(null),
+  // Anything but 4 digits matches no card.
+  cardLast4: z.string().regex(/^\d{4}$/).nullable().catch(null),
 });
 type Answer = z.infer<typeof answerSchema>;
 
@@ -177,14 +194,22 @@ function hasNumber(text: string, number: string) {
   return new RegExp(String.raw`(?<![\d.])` + escaped + String.raw`(?!\d)`).test(text);
 }
 
+// True when the card digits appear as a number of their own: not part of a longer number,
+// an amount like 1234.56, or a figure like 1,234.
+function hasCardNumber(text: string, last4: string) {
+  return new RegExp(String.raw`(?<![\d.,])` + last4 + String.raw`(?![\d]|[.,]\d)`).test(text);
+}
+
 function withoutThousandsCommas(text: string) {
   return text.replace(/(?<=\d),(?=\d{3}(?!\d))/g, "");
 }
 
-// The alert's own date is used when it falls in the 31 days before the email was sent.
-function transactionDate(stated: string | null, sent: Date) {
+// Rogers alerts state the purchase date; it is used when it falls in the 31 days before the
+// email was sent. Other alerts are dated by when the email was sent, in Halifax.
+function transactionDate(bank: Bank, stated: string | null, sent: Date) {
   const { fromDate, toDate } = halifaxWindow(31, sent);
-  if (stated && stated >= fromDate && stated <= toDate) return stated;
+  if (bank === "rogers-bank" && stated && stated >= fromDate && stated <= toDate)
+    return stated;
   return halifaxDate(sent);
 }
 

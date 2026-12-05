@@ -68,18 +68,17 @@ test("update mode server", async (t) => {
   mkdirSync(dirname(syncSocket), { recursive: true });
   const sync = createServer();
   const syncViewers = new WebSocketServer({ server: sync, path: "/status" });
+  const questradeStatus = {
+    bank: "questrade",
+    attempt: "a1",
+    revision: 3,
+    phase: "done",
+    message: "Import complete",
+    connected: true,
+    attention: false,
+  };
   syncViewers.on("connection", (ws) => {
-    ws.send(
-      JSON.stringify({
-        bank: "questrade",
-        attempt: "a1",
-        revision: 3,
-        phase: "done",
-        message: "Import complete",
-        connected: true,
-        attention: false,
-      }),
-    );
+    ws.send(JSON.stringify(questradeStatus));
     ws.on("message", (raw) => commands.push(JSON.parse(raw.toString())));
   });
   sync.listen(syncSocket);
@@ -165,5 +164,23 @@ test("update mode server", async (t) => {
     const [code] = (await once(ws, "close")) as [number];
     assert.equal(code, 1008);
     assert.equal(commands.length, 1);
+  });
+
+  await t.test("a malformed status from a sync container is ignored", async () => {
+    for (const ws of syncViewers.clients) {
+      ws.send("not json");
+      ws.send(JSON.stringify({ ...questradeStatus, revision: 4, message: "Still here" }));
+    }
+    const ws = openPage();
+    t.after(() => ws.terminate());
+    const until = Date.now() + 5_000;
+    let message = "";
+    while (message !== "Still here" && Date.now() < until) {
+      const [next] = (await once(ws, "message")) as [Buffer];
+      message = (JSON.parse(next.toString()) as Record<string, { message: string }>).questrade?.message ?? "";
+    }
+    assert.equal(message, "Still here");
+    assert.equal(service.child.exitCode, null);
+    assert.match(service.output(), /Ignored an unreadable status from the questrade connection/);
   });
 });

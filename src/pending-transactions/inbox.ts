@@ -14,7 +14,7 @@ import { parseEmail, type Alert, type IssueBank } from "./read-alert.ts";
 // An email the owner should look at, shown on the update mode page.
 export type Issue = { bank: IssueBank };
 type Outcome = "written" | "duplicate" | "held" | "ignored";
-export type Scan = {
+type Scan = {
   counts: Record<Outcome | "oversized" | "retried", number>;
   issues: Issue[];
 };

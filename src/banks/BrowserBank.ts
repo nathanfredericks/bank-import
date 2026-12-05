@@ -22,6 +22,10 @@ export type Endpoint =
 
 type Match = (response: Response) => boolean;
 
+// A visible reCAPTCHA challenge frame (Google, Enterprise or recaptcha.net). The invisible
+// anchor frame is on every page and is ignored.
+export const captchaChallenge = 'iframe[src*="/recaptcha/"][src*="bframe"]';
+
 // Each stage names what the bank could not do when a sync fails there.
 const stages = {
   entry: "find the banking page",
@@ -39,7 +43,7 @@ const stages = {
   accounts: "read the account summary",
   history: "read account activity",
 } as const;
-export type Stage = keyof typeof stages;
+type Stage = keyof typeof stages;
 
 const progressText: Partial<Record<Stage, (bank: string) => string>> = {
   navigation: (bank) => "Opening " + bank,
@@ -95,7 +99,35 @@ export abstract class BrowserBank extends Bank {
   // bank response that proves the session is open, usually the account summary.
   protected abstract login(): Promise<Response>;
   // Reads every expected account, starting from the response login() returned.
+  // Calls connected() once the bank's accounts match the expected ones.
   protected abstract readAccounts(summary: Response): Promise<SyncResult>;
+
+  // Whether the bank reads this endpoint's error replies itself (e.g. an Okta error code
+  // in a 403), so a 403 from it does not stop the sync as blocked. NBDB overrides this.
+  protected classifiesOwnReply(_endpoint: Endpoint) {
+    return false;
+  }
+
+  // Whether a request that failed with no response (connection reset, aborted) stops the
+  // sync as unavailable. Asked for each request the tab makes during the sync; off by default.
+  protected failsOnRequestFailure(_request: Request) {
+    return false;
+  }
+
+  // The error for the main page moving to an address isTrusted() rejects. A browser error
+  // page (no network) is unavailable; another site is blocked. NBDB overrides this.
+  protected leftSite(url: URL) {
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return new ConnectionError(
+        "unavailable",
+        bankLabels[this.bank] + " could not be reached.",
+      );
+    }
+    return new ConnectionError(
+      "blocked",
+      "The bank opened an unrecognized sign-in page.",
+    );
+  }
 
   // Aborts when the sync is canceled, times out, or a page guard fails.
   protected override get signal() {
@@ -179,7 +211,6 @@ export abstract class BrowserBank extends Bank {
     const summary = await this.login();
     this.stage("accounts");
     checkStatus(summary.status(), summary.headers()["retry-after"]);
-    this.connected();
     return this.readAccounts(summary);
   }
 
@@ -190,12 +221,8 @@ export abstract class BrowserBank extends Bank {
       signal: this.signal,
       timeout: 45_000,
     });
-    if (!this.isTrusted(new URL(this.page.url()))) {
-      throw new ConnectionError(
-        "blocked",
-        "The bank opened an unrecognized sign-in page.",
-      );
-    }
+    const url = new URL(this.page.url());
+    if (!this.isTrusted(url)) throw this.leftSite(url);
     if (response) {
       this.documentStatus = httpStatus(response.status());
       checkStatus(response.status(), response.headers()["retry-after"]);
@@ -211,7 +238,8 @@ export abstract class BrowserBank extends Bank {
   }
 
   // Records the bank's responses and stops the sync on a refusal (403/429, or a page
-  // that failed to load), a closed tab, or a move to a site isTrusted() rejects.
+  // that failed to load), a failed request the bank cares about, a closed tab, or a move
+  // to a site isTrusted() rejects.
   private watchPage() {
     const page = this.page;
     const onRequest = (request: Request) => {
@@ -234,7 +262,10 @@ export abstract class BrowserBank extends Bank {
         };
       }
       const status = response.status();
-      if (status === 403 || status === 429 || (document && status >= 400)) {
+      const refused =
+        status === 429 ||
+        (status === 403 && !(endpoint && this.classifiesOwnReply(endpoint)));
+      if (refused || (document && status >= 400)) {
         try {
           checkStatus(status, response.headers()["retry-after"]);
         } catch (error) {
@@ -243,28 +274,35 @@ export abstract class BrowserBank extends Bank {
       }
       if (endpoint) this.responses.push(response);
     };
+    const onRequestFailed = (request: Request) => {
+      if (this.requests.has(request) && this.failsOnRequestFailure(request)) {
+        this.stopper.abort(
+          new ConnectionError(
+            "unavailable",
+            "A request to " + bankLabels[this.bank] + " did not complete.",
+          ),
+        );
+      }
+    };
     const onClose = () => {
       this.stopper.abort(
         new ConnectionError("unavailable", "The bank browser page closed."),
       );
     };
     const onNavigation = (frame: Frame) => {
-      if (frame === page.mainFrame() && !this.isTrusted(new URL(frame.url()))) {
-        this.stopper.abort(
-          new ConnectionError(
-            "blocked",
-            "The bank opened an unrecognized sign-in page.",
-          ),
-        );
-      }
+      if (frame !== page.mainFrame()) return;
+      const url = new URL(frame.url());
+      if (!this.isTrusted(url)) this.stopper.abort(this.leftSite(url));
     };
     page.on("request", onRequest);
     page.on("response", onResponse);
+    page.on("requestfailed", onRequestFailed);
     page.on("framenavigated", onNavigation);
     page.on("close", onClose);
     return () => {
       page.off("request", onRequest);
       page.off("response", onResponse);
+      page.off("requestfailed", onRequestFailed);
       page.off("framenavigated", onNavigation);
       page.off("close", onClose);
     };
@@ -433,10 +471,12 @@ export abstract class BrowserBank extends Bank {
     }
   }
 
-  // Throws the error authErrors lists for this bank error code, if any.
-  protected checkAuth(code: string | undefined) {
-    const error = code === undefined ? undefined : this.authErrors[code];
-    if (error) throw error;
+  // Throws the error `table` (authErrors by default) lists for this bank error code, if any.
+  protected checkAuth(
+    code: string | undefined,
+    table: Record<string, ConnectionError> = this.authErrors,
+  ) {
+    if (code !== undefined && Object.hasOwn(table, code)) throw table[code];
   }
 
   // Fails the sync with `error` as soon as `locator` becomes visible.

@@ -7,7 +7,7 @@ import type { BankFlow } from "../sync/attempt.ts";
 import type { SyncResult } from "../shared/sync-result.ts";
 import { ConnectionError, incomplete } from "./connection-errors.ts";
 
-export type MatchMode = "exact" | "subset";
+type MatchMode = "exact" | "subset";
 
 // A bank's class, as all-banks.ts hands it to the sync service.
 export type BankClass = new (

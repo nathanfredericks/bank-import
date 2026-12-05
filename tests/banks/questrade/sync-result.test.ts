@@ -9,7 +9,7 @@ import {
 } from "../../helpers/banks.ts";
 
 // Golden: raw Questrade API responses → the full sync result sent to YNAB import.
-// Equity is rounded with Math.round(dollars * 1000), and -0 becomes 0.
+// Equity is rounded with Math.round(dollars * 1000); JSON serializes -0 as 0.
 const tfsa = accountId("51234567");
 const margin = accountId("51234568");
 const accountMap = { [tfsa]: "51234567", [margin]: "51234568" };

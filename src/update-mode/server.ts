@@ -99,7 +99,13 @@ function connect(bank: BankId) {
 }
 
 function statusReceived(bank: BankId, raw: RawData) {
-  const status = JSON.parse(raw.toString()) as Status;
+  let status: Status;
+  try {
+    status = JSON.parse(raw.toString()) as Status;
+  } catch {
+    console.error("Ignored an unreadable status from the " + bank + " connection.");
+    return;
+  }
   statuses[bank] = status;
   sendToViewers();
   alerts.statusChanged(status).catch(reportAlertFailure);
