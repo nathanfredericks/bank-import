@@ -1,0 +1,12 @@
+{"GetBankAccountDetailsRs":{"HeaderRs":{"SystemStatus":"OK"},"BodyRs":{"accountIndex":"0","bankAccountTransactions":[
+{"txnDate":"2026-11-26","descr":"PAYROLL   DEPOSIT\tACME CO","code":"DD","txnAmount":"2500.00","runningBalance":"2734.12"},
+{"txnDate":"2026-11-18","descr":"INTERAC E-TRANSFER SENT","code":"TF","txnAmount":"-45.67","runningBalance":"234.12"},
+{"txnDate":"2026-11-18","descr":"INTERAC E-TRANSFER SENT","code":"TF","txnAmount":"-45.67","runningBalance":"279.79"},
+{"txnDate":"2026-11-25","descr":"","code":"IN","txnAmount":"0.042","runningBalance":"325.46"},
+{"txnDate":"2026-11-15","descr":"","code":"IN","txnAmount":"0.42","runningBalance":"325.46"},
+{"txnDate":"2026-11-10","descr":null,"code":"BR","txnAmount":"-100","runningBalance":"325.04"},
+{"txnDate":"2026-11-09","descr":"   ","code":"SC","txnAmount":"-1.5","runningBalance":"425.04"},
+{"txnDate":"2026-11-09","code":"DD","descr":"GST CANADA  ","txnAmount":"0.00","runningBalance":"426.54"},
+{"txnDate":"2026-08-28","descr":"MONTHLY PLAN FEE","code":"SC","txnAmount":"-17.95","runningBalance":"426.54"},
+{"txnDate":"2026-08-27","descr":"OUTSIDE THE WINDOW","code":"SC","txnAmount":"-9.99","runningBalance":"444.49"}
+]}}}

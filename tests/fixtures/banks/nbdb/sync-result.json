@@ -1,0 +1,25 @@
+{
+  "kind": "balances",
+  "accounts": [
+    {
+      "id": "adeec3c5-d650-5857-acb4-7e8965f65d7d",
+      "balanceMilliunits": 12345679
+    },
+    {
+      "id": "15235586-e985-50e3-bc81-0f79d010c0d0",
+      "balanceMilliunits": 2002
+    },
+    {
+      "id": "a50e376c-9d79-54d4-a401-75ea796615a6",
+      "balanceMilliunits": 0
+    },
+    {
+      "id": "f74c249a-a740-5546-92bd-8b34ed273d0c",
+      "balanceMilliunits": 1
+    },
+    {
+      "id": "beab8adb-0d2f-575e-9958-95228f95f8ea",
+      "balanceMilliunits": -1000
+    }
+  ]
+}

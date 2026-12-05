@@ -1,0 +1,240 @@
+// One function per bank: the raw responses a bank returns → the sync result it sends to YNAB import.
+// The golden sync-result tests reach bank code only through this file, so when bank internals
+// move, only this file changes. Each function follows the same parse path as the bank's live code.
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { activityPage as amexActivityPage } from "../../src/banks/amex/schemas.ts";
+import { initialState, readCard, validateCards } from "../../src/banks/amex/Amex.ts";
+import { bankRows, cardRows, linkedAccounts, transactions } from "../../src/banks/bmo/BMO.ts";
+import { buildSnapshot } from "../../src/banks/eq-bank/EQBank.ts";
+import { linkedAccountNumbers } from "../../src/banks/eq-bank/live.ts";
+import { accountList, cardPage, personalResponse } from "../../src/banks/eq-bank/schemas.ts";
+import { readAccounts as readNbdb } from "../../src/banks/nbdb/NBDB.ts";
+import { decode, unexpectedPage } from "../../src/banks/reader-page.ts";
+import { readAccounts as readRogers } from "../../src/banks/rogers-bank/RogersBank.ts";
+import { parseBankJson } from "../../src/banks/rogers-bank/schemas.ts";
+import { readAccounts as readTangerine, validateAccounts } from "../../src/banks/tangerine/Tangerine.ts";
+import { activityPage as tangerineActivityPage, parseTangerineJson } from "../../src/banks/tangerine/schemas.ts";
+import { ReaderError, type ReaderFlow } from "../../src/flow.ts";
+import { installFakeFetch } from "./fake-fetch.ts";
+
+const fixtureRoot = new URL("../fixtures/", import.meta.url);
+
+/** Reads a file under tests/fixtures as text. */
+export function readFixture(path: string) {
+  return readFileSync(new URL(path, fixtureRoot), "utf8");
+}
+
+/** The sync result exactly as it travels to YNAB import: as JSON. */
+function asSent(result: unknown): unknown {
+  return JSON.parse(JSON.stringify(result));
+}
+
+/** The persisted problem kind ("incomplete", "credentials", ...) a failed sync reports. */
+export async function syncProblem(sync: () => unknown) {
+  try {
+    await sync();
+  } catch (error) {
+    if (error instanceof ReaderError) return error.reason;
+    throw error;
+  }
+  throw new Error("The sync did not fail");
+}
+
+export function bmoSyncResult(input: {
+  accountIds: string[];
+  /** getMySummary or initCDBSession response. */
+  summary: string;
+  /** Linked account id → that account's activity response (bank or card). */
+  activity: Record<string, string>;
+  fromDate: string;
+  toDate: string;
+}) {
+  const accounts = linkedAccounts(
+    decode(() => JSON.parse(input.summary)),
+    input.accountIds,
+  );
+  const result = accounts.map((account) => {
+    const text = input.activity[account.id];
+    if (text === undefined) throw new Error("No activity fixture for " + account.id);
+    const rows = account.card ? cardRows(text, account) : bankRows(text);
+    return {
+      id: account.id,
+      transactions: transactions(rows, input.fromDate, input.toDate),
+    };
+  });
+  return asSent({ kind: "posted", accounts: result });
+}
+
+export function rogersBankSyncResult(input: {
+  accountId: string;
+  detail: string;
+  activity: string;
+}) {
+  return asSent(
+    decode(() =>
+      readRogers(
+        parseBankJson(input.detail),
+        parseBankJson(input.activity),
+        input.accountId,
+      ),
+    ),
+  );
+}
+
+export function eqBankSyncResult(input: {
+  /** Personal account first, card second. */
+  accountIds: string[];
+  accounts: string;
+  personalTransactions: string;
+  cardHistoryPages: string[];
+  startDate: string;
+  endDate: string;
+}) {
+  const numbers = linkedAccountNumbers(
+    decode(() => accountList.parse(JSON.parse(input.accounts))),
+    input.accountIds,
+  );
+  const personal = decode(() =>
+    personalResponse.parse(JSON.parse(input.personalTransactions)),
+  );
+  const pages = input.cardHistoryPages.map((text) =>
+    decode(() => cardPage.parse(JSON.parse(text))),
+  );
+  return asSent(
+    decode(() =>
+      buildSnapshot(
+        {
+          startDate: input.startDate,
+          endDate: input.endDate,
+          personal: {
+            accountNumber: numbers.personal,
+            transactions: personal.Data.Transaction,
+          },
+          card: { accountNumber: numbers.card, pages },
+        },
+        input.accountIds,
+      ),
+    ),
+  );
+}
+
+export function nbdbSyncResult(input: {
+  accountIds: string[];
+  portfolioSummary: string;
+}) {
+  try {
+    return asSent(readNbdb(JSON.parse(input.portfolioSummary), input.accountIds));
+  } catch {
+    throw new ReaderError(
+      "incomplete",
+      "NBDB did not return all linked accounts and Canadian-dollar balances.",
+    );
+  }
+}
+
+export function tangerineSyncResult(input: {
+  accountIds: string[];
+  accounts: string;
+  activityPages: string[];
+  start: string;
+  end: string;
+}) {
+  const accounts = decode(() =>
+    validateAccounts(parseTangerineJson(input.accounts), input.accountIds),
+  );
+  const pages = input.activityPages.map((text) =>
+    decode(() => tangerineActivityPage.parse(parseTangerineJson(text))),
+  );
+  const [first, ...rest] = pages;
+  if (!first) throw new Error("Tangerine needs at least one activity page");
+  return asSent(
+    decode(() => readTangerine(accounts, [first, ...rest], input.start, input.end)),
+  );
+}
+
+export function amexSyncResult(input: {
+  accountIds: string[];
+  dashboardHtml: string;
+  /** Card account_key → its activity pages, in order. */
+  activityPages: Record<string, string[]>;
+  start: string;
+  end: string;
+}) {
+  let state: unknown;
+  try {
+    state = initialState(input.dashboardHtml);
+  } catch {
+    unexpectedPage("amex");
+  }
+  const cards = decode(() => validateCards(state, input.accountIds));
+  const accounts = cards.map((card) => {
+    const pages = (input.activityPages[card.account_key] ?? []).map((text) =>
+      decode(() => amexActivityPage.parse(JSON.parse(text))),
+    );
+    return decode(() => readCard(card, pages, input.start, input.end));
+  });
+  return asSent({ kind: "posted", accounts });
+}
+
+const questradeLogin = "https://login.questrade.com/oauth2/token";
+let questradeSetup: { accountMap: string; tokenFile: string } | undefined;
+
+function silentFlow(): ReaderFlow {
+  return {
+    signal: new AbortController().signal,
+    progress() {},
+    choose: () => Promise.reject(new Error("No MFA in this test")),
+    code: () => Promise.reject(new Error("No MFA in this test")),
+    connected() {},
+  };
+}
+
+/**
+ * Questrade is API-only, so this runs its real sync against a fake fetch.
+ * The account map is read once per test process; every call in a file must use the same one.
+ */
+export async function questradeSyncResult(input: {
+  /** Linked account id → Questrade account number (QUESTRADE_ACCOUNT_MAP). */
+  accountMap: Record<string, string>;
+  accountIds: string[];
+  token: string;
+  accounts: string;
+  /** Account number → its balances response. */
+  balances: Record<string, string>;
+}) {
+  const accountMap = JSON.stringify(input.accountMap);
+  if (!questradeSetup) {
+    const dir = mkdtempSync(join(tmpdir(), "questrade-"));
+    questradeSetup = { accountMap, tokenFile: join(dir, "token.json") };
+    process.env.QUESTRADE_ACCOUNT_MAP = accountMap;
+    process.env.QUESTRADE_TOKEN_FILE = questradeSetup.tokenFile;
+  } else if (questradeSetup.accountMap !== accountMap) {
+    throw new Error("Use one Questrade account map per test file");
+  }
+  writeFileSync(
+    questradeSetup.tokenFile,
+    JSON.stringify({ refreshToken: "fixture-refresh-token-1" }),
+  );
+  const apiServer = (JSON.parse(input.token) as { api_server: string }).api_server;
+  const fake = installFakeFetch({
+    routes: [
+      { method: "POST", url: questradeLogin, responses: [{ body: input.token }] },
+      {
+        url: new URL("v1/accounts", apiServer).href,
+        responses: [{ body: input.accounts }],
+      },
+      ...Object.entries(input.balances).map(([number, body]) => ({
+        url: new URL("v1/accounts/" + number + "/balances", apiServer).href,
+        responses: [{ body }],
+      })),
+    ],
+  });
+  try {
+    const { readLive } = await import("../../src/banks/questrade/live.ts");
+    return asSent(await readLive(input.accountIds, silentFlow()));
+  } finally {
+    fake.restore();
+  }
+}

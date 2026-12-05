@@ -1,0 +1,10 @@
+{"member":{"accountKey":"AMEXKEY0001","accountToken":"TOKEN-A1","startDateForSearch":"2026-11-01","endDateForSearch":"2026-11-26","basic":true},"activityData":{"view":"DATE_RANGE","pagination":{"offset":1,"limit":100},"totalTransactionCount":5,"data":[
+{"date":"2026-11-25","transactions":[
+{"identifier":"320263290001234567","referenceId":"A1","chargeDate":"2026-11-25","postDate":"2026-11-26","displayDescription":"UBER CANADA/UBEREATS TORONTO","status":"posted","type":"DEBIT","supplementaryDigits":"00","transactionAmount":{"currency":"CAD","amount":"28.40"}},
+{"identifier":"320263290001234568","referenceId":"A2","chargeDate":"2026-11-25","postDate":"2026-11-26","displayDescription":"UBER CANADA/UBEREATS TORONTO","status":"posted","type":"DEBIT","supplementaryDigits":"00","transactionAmount":{"currency":"CAD","amount":"28.40"}}]},
+{"date":"2026-11-14","transactions":[
+{"identifier":"320263180009876543","referenceId":"A3","chargeDate":"2026-11-14","postDate":"2026-11-15","displayDescription":"PAYMENT RECEIVED - THANK YOU","status":"posted","type":"CREDIT","supplementaryDigits":"00","transactionAmount":{"currency":"CAD","amount":"-512.77"}},
+{"identifier":"320263180009876544","referenceId":"A4","chargeDate":"2026-11-14","postDate":"2026-11-14","displayDescription":"MEMBERSHIP REWARDS CREDIT","status":"posted","type":"CREDIT","supplementaryDigits":"00","transactionAmount":{"currency":"CAD","amount":"0.00"}}]},
+{"date":"2026-11-01","transactions":[
+{"identifier":"320263050000000001","referenceId":"A5","chargeDate":"2026-11-01","postDate":"2026-11-02","displayDescription":"SPOTIFY P1A2B3C4D5 STOCKHOLM","status":"posted","type":"DEBIT","supplementaryDigits":"00","transactionAmount":{"currency":"CAD","amount":"0.29"}}]}
+]}}

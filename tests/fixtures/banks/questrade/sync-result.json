@@ -1,0 +1,13 @@
+{
+  "kind": "balances",
+  "accounts": [
+    {
+      "id": "3b988577-eb7d-5cfe-ac7f-078aa6403a32",
+      "balanceMilliunits": 10234568
+    },
+    {
+      "id": "67499327-9e33-5655-af67-2d45c6846c6f",
+      "balanceMilliunits": 0
+    }
+  ]
+}

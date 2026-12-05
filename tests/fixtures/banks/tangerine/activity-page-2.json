@@ -1,0 +1,5 @@
+{"response_status":{"status_code":"SUCCESS"},"restrictions":[],"meta":{"totalCount":7,"limit":4,"offset":4},"transactions":[
+{"id":100000005,"account_id":"3009876543","posted_date":"2026-11-03T00:00:00","transaction_date":"2026-11-03T00:00:00","amount":250,"originalAmount":250,"description":"EFT Deposit from BMO","status":"POSTED","is_split_child":null,"parent_transaction_id":"","type":"DEPOSIT","category_id":5},
+{"id":100000006,"account_id":"4001234567","posted_date":"2026-11-01T00:00:00","transaction_date":"2026-10-31T00:00:00","amount":-12.10,"originalAmount":-12.10,"description":"First day after the cutoff","status":"POSTED","is_split_child":null,"parent_transaction_id":"","type":"WITHDRAWAL","category_id":6},
+{"id":100000007,"account_id":"4001234567","posted_date":"2026-10-31T00:00:00","transaction_date":"2026-10-31T00:00:00","amount":-9.99,"originalAmount":-9.99,"description":"Before the start date","status":"POSTED","is_split_child":null,"parent_transaction_id":"","type":"WITHDRAWAL","category_id":7}
+]}

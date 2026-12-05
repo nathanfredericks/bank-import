@@ -1,0 +1,45 @@
+{
+  "kind": "posted",
+  "accounts": [
+    {
+      "id": "40721421-e0cf-5d60-b694-40d29f01cd20",
+      "transactions": [
+        {
+          "importId": "TNG:132a1f435d8857d547cd00fa849bd177",
+          "date": "2026-11-26",
+          "amountMilliunits": -45500,
+          "description": "SOBEYS #632 HALIFAX"
+        },
+        {
+          "importId": "TNG:d5664960c8b95e07a57ef5430585be6f",
+          "date": "2026-11-24",
+          "amountMilliunits": -100000,
+          "description": "COSTCO WHOLESALE #540"
+        },
+        {
+          "importId": "TNG:c4cd87879b8f35f633d7106d2ed50fd4",
+          "date": "2026-11-01",
+          "amountMilliunits": -12100,
+          "description": "First day after the cutoff"
+        }
+      ]
+    },
+    {
+      "id": "68b9ad43-eb65-5bf2-8029-1cd07590db06",
+      "transactions": [
+        {
+          "importId": "TNG:418123209dfd2ab8e0f2e7aaf39631af",
+          "date": "2026-11-20",
+          "amountMilliunits": 290,
+          "description": "Interest Paid"
+        },
+        {
+          "importId": "TNG:3ee0a3b5c75e334db642f19111c72958",
+          "date": "2026-11-03",
+          "amountMilliunits": 250000,
+          "description": "EFT Deposit from BMO"
+        }
+      ]
+    }
+  ]
+}

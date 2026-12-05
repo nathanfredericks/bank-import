@@ -1,0 +1,46 @@
+{
+  "kind": "posted",
+  "accounts": [
+    {
+      "id": "b350fd47-b8af-5761-a879-7a5a6e13d2f8",
+      "transactions": [
+        {
+          "importId": "YNAB:-61100:2026-11-24:1",
+          "date": "2026-11-24",
+          "amountMilliunits": -61100,
+          "description": "SHELL C12345"
+        },
+        {
+          "importId": "YNAB:-61100:2026-11-24:2",
+          "date": "2026-11-24",
+          "amountMilliunits": -61100,
+          "description": "SHELL C12345"
+        },
+        {
+          "importId": "YNAB:500000:2026-11-22:1",
+          "date": "2026-11-22",
+          "amountMilliunits": 500000,
+          "description": "PAYMENT - THANK YOU"
+        },
+        {
+          "importId": "YNAB:-290:2026-11-19:1",
+          "date": "2026-11-19",
+          "amountMilliunits": -290,
+          "description": "APPLE.COM/BILL"
+        },
+        {
+          "importId": "YNAB:-1005:2026-11-18:1",
+          "date": "2026-11-18",
+          "amountMilliunits": -1005,
+          "description": "FOREIGN TXN FEE"
+        },
+        {
+          "importId": "YNAB:0:2026-11-17:1",
+          "date": "2026-11-17",
+          "amountMilliunits": 0,
+          "description": "PRICE ADJUSTMENT"
+        }
+      ]
+    }
+  ]
+}

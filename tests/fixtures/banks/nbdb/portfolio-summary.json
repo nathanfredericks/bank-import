@@ -1,0 +1,7 @@
+{"data":{"portfolioSummaryList":[{"portfolioId":"P-1","portfolioName":"My portfolio","accountSummaries":[
+{"acctNo":"5ABC12","acctType":"TFSA","currency":"CAD","accountSummaryEvalByCurrency":{"CAD":{"total":12345.6789,"cash":102.5,"marketValue":12243.1789},"USD":{"total":9012.34}}},
+{"acctNo":"5ABC13","acctType":"RRSP","currency":"CAD","accountSummaryEvalByCurrency":{"CAD":{"total":2.0015,"cash":2.0015,"marketValue":0}}},
+{"acctNo":"5ABC14","acctType":"CASH","currency":"CAD","accountSummaryEvalByCurrency":{"CAD":{"total":-0.0004,"cash":-0.0004,"marketValue":0}}},
+{"acctNo":"5ABC15","acctType":"FHSA","currency":"CAD","accountSummaryEvalByCurrency":{"CAD":{"total":0.0005,"cash":0.0005,"marketValue":0}}},
+{"acctNo":"5ABC16","acctType":"RESP","currency":"CAD","accountSummaryEvalByCurrency":{"CAD":{"total":-1.0005,"cash":-1.0005,"marketValue":0}}}
+]}]},"errors":[]}

@@ -1,0 +1,6 @@
+{"page":1,"pageCount":2,"pageSize":100,"transactions":[
+{"transactionId":null,"status":"PENDING","bookingDateTime":"2026-11-25T18:42:10","transactionInformation":"SOBEYS #632","chargeAmount":null,"amount":{"amount":"-23.45","currencyCd":"CAD"}},
+{"transactionId":null,"status":"POSTED","bookingDateTime":"2026-11-25T18:42:10","transactionInformation":"SOBEYS #632","chargeAmount":null,"amount":{"amount":"-23.45","currencyCd":"CAD"}},
+{"transactionId":"CT-0003","status":"POSTED","bookingDateTime":"2026-11-24T09:01:00","transactionInformation":"STEAM PURCHASE","chargeAmount":{"amount":"12.00","currencyCd":"USD"},"amount":{"amount":"-16.45","currencyCd":"CAD"}},
+{"transactionId":null,"status":"POSTED","bookingDateTime":"2026-11-22T07:30:00","transactionInformation":"Caf\ud800 Nero","chargeAmount":{"amount":null,"currencyCd":"CAD"},"amount":{"amount":"-4.5","currencyCd":"CAD"}}
+]}

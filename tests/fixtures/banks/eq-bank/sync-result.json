@@ -1,0 +1,81 @@
+{
+  "kind": "posted",
+  "accounts": [
+    {
+      "id": "c31bfb2e-c0e0-55b2-a5cc-544c42d6b3d0",
+      "transactions": [
+        {
+          "importId": "EQ:666f72fdad80cb7c4203c0276fb9aa56",
+          "date": "2026-11-24",
+          "amountMilliunits": 1500000,
+          "description": "Transfer from BMO"
+        },
+        {
+          "importId": "EQ:ab58487ac1992e103058dd96c938d97e",
+          "date": "2026-11-20",
+          "amountMilliunits": -250000,
+          "description": "Transfer to EQ Bank Card"
+        },
+        {
+          "importId": "EQ:f5aeae29867a1a4ba85f0b128f73a333",
+          "date": "2026-10-31",
+          "amountMilliunits": 3215,
+          "description": "Interest"
+        },
+        {
+          "importId": "EQ:ae5b2419615a77305390b085e32c33fc",
+          "date": "2026-10-29",
+          "amountMilliunits": 0,
+          "description": "Caf\ufffd refund reversal"
+        },
+        {
+          "importId": "EQ:5f2fae0887424d2359f7ab983b93c350",
+          "date": "2026-08-28",
+          "amountMilliunits": -20000,
+          "description": "First day of the window"
+        }
+      ]
+    },
+    {
+      "id": "1e1e8a47-f421-549c-89c1-1353a596c429",
+      "transactions": [
+        {
+          "importId": "EQ:2d2053feff5039c7f7dfb2c04d7f5d1a",
+          "date": "2026-11-25",
+          "amountMilliunits": -23450,
+          "description": "SOBEYS #632"
+        },
+        {
+          "importId": "EQ:30c04db860d3c8cdb1339d872c2c9a70",
+          "date": "2026-11-24",
+          "amountMilliunits": -16450,
+          "description": "STEAM PURCHASE"
+        },
+        {
+          "importId": "EQ:fc8aa92785bed4dd755408a60a907fdf",
+          "date": "2026-11-22",
+          "amountMilliunits": -4500,
+          "description": "Caf\ufffd Nero"
+        },
+        {
+          "importId": "EQ:2dbce54fdfbdbda851b3471f75f71734",
+          "date": "2026-11-20",
+          "amountMilliunits": 250000,
+          "description": "Transfer from Savings Plus"
+        },
+        {
+          "importId": "EQ:cdeed5b0c6424a08d6489070d5dfc9a0",
+          "date": "2026-11-19",
+          "amountMilliunits": -7250,
+          "description": "LINE\u2028SEPARATOR\u2029SHOP"
+        },
+        {
+          "importId": "EQ:36430fb14257a6736fa490493902d37f",
+          "date": "2026-11-19",
+          "amountMilliunits": -7250,
+          "description": "LINE\u2028SEPARATOR\u2029SHOP"
+        }
+      ]
+    }
+  ]
+}

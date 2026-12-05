@@ -1,0 +1,6 @@
+{"response_status":{"status_code":"SUCCESS"},"restrictions":[],"meta":{"totalCount":7,"limit":4,"offset":0},"transactions":[
+{"id":100000001,"account_id":"4001234567","posted_date":"2026-11-26T00:00:00","transaction_date":"2026-11-25T00:00:00","amount":-45.5,"originalAmount":-45.5,"description":"SOBEYS #632 HALIFAX","status":"POSTED","is_split_child":null,"parent_transaction_id":"","type":"WITHDRAWAL","category_id":1},
+{"id":100000002,"account_id":"4001234567","posted_date":"2026-11-24T00:00:00","transaction_date":"2026-11-24T00:00:00","amount":-60.00,"originalAmount":-100.00,"description":"COSTCO WHOLESALE #540","status":"POSTED","is_split_child":false,"parent_transaction_id":"100000002","type":"WITHDRAWAL","category_id":2},
+{"id":100000003,"account_id":"4001234567","posted_date":"2026-11-24T00:00:00","transaction_date":"2026-11-24T00:00:00","amount":-40.00,"originalAmount":-100.00,"description":"COSTCO WHOLESALE #540","status":"POSTED","is_split_child":true,"parent_transaction_id":"100000002","type":"WITHDRAWAL","category_id":3},
+{"id":100000004,"account_id":"3009876543","posted_date":"2026-11-20T00:00:00","transaction_date":"2026-11-20T00:00:00","amount":0.29,"originalAmount":0.29,"description":"Interest Paid","status":"POSTED","is_split_child":null,"parent_transaction_id":"","type":"INTEREST","category_id":4}
+]}

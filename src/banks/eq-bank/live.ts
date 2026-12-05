@@ -92,7 +92,8 @@ async function openAccounts(page: Page, session: ReaderPage, flow: ReaderFlow) {
   return challenge === "otp" ? verifyEmail(page, session, flow) : challenge;
 }
 
-function linkedAccountNumbers(
+// Exported for the sync-result tests.
+export function linkedAccountNumbers(
   discovered: z.output<typeof accountList>,
   ids: string[],
 ) {

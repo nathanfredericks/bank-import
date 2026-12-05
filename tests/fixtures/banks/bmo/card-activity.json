@@ -1,0 +1,10 @@
+{"accountDetails":{"accountDetail":{"accountNumber":"5191-2300-1234-5678","creditLimit":5000,"currentBalance":412.88}},"postedTransactions":{"moreRecords":false,"transactions":[
+{"txnIndicator":"DR","txnDate":"2026-11-21","postDate":"2026-11-23","descr":"TIM HORTONS #1234   HALIFAX NS","amount":"4.35","txnRefNumber":"0001"},
+{"txnIndicator":"DR","txnDate":"2026-11-21","postDate":"2026-11-22","descr":"AMAZON.CA  AMAZON.CA ON","amount":12.30,"txnRefNumber":"0002"},
+{"txnIndicator":"DR","txnDate":"2026-11-21","postDate":"2026-11-22","descr":"AMAZON.CA  AMAZON.CA ON","amount":12.3,"txnRefNumber":"0003"},
+{"txnIndicator":"DR","txnDate":"2026-11-20","postDate":"2026-11-21","descr":"SOBEYS #632 HALIFAX NS","amount":1.005,"txnRefNumber":"0004"},
+{"txnIndicator":"DR","txnDate":"2026-11-20","postDate":"2026-11-21","descr":"NETFLIX.COM","amount":0.29,"txnRefNumber":"0005"},
+{"txnIndicator":"CR","txnDate":"2026-11-18","postDate":"2026-11-19","descr":"PAYMENT RECEIVED - THANK YOU","amount":"500.00","txnRefNumber":"0006"},
+{"txnIndicator":"CR","txnDate":"2026-11-25","postDate":"2026-11-27","descr":"RETURN AFTER THE WINDOW","amount":"20.00","txnRefNumber":"0007"},
+{"txnIndicator":"DR","txnDate":"2026-11-02","postDate":"2026-11-03","descr":"ANNUAL FEE REVERSAL ADJ","amount":0,"txnRefNumber":"0008"}
+]}}

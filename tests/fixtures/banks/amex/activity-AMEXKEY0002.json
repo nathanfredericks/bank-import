@@ -1,0 +1,5 @@
+{"member":{"accountKey":"AMEXKEY0002","accountToken":"TOKEN-B2","startDateForSearch":"2026-10-15","endDateForSearch":"2026-11-26","basic":true},"activityData":{"view":"DATE_RANGE","pagination":{"offset":1,"limit":100},"totalTransactionCount":2,"data":[
+{"date":"2026-11-20","transactions":[
+{"identifier":"320263240005550001","referenceId":"B1","chargeDate":"2026-11-20","postDate":"2026-11-21","displayDescription":"AIR CANADA 0142123456789","status":"posted","type":"DEBIT","supplementaryDigits":"00","transactionAmount":{"currency":"CAD","amount":"1012.5"}},
+{"identifier":"320263240005550002","referenceId":"B2","chargeDate":"2026-11-20","postDate":"2026-11-22","displayDescription":"AIR CANADA REFUND","status":"posted","type":"CREDIT","supplementaryDigits":"00","transactionAmount":{"currency":"CAD","amount":"-1012.50"}}]}
+]}}

@@ -55,7 +55,8 @@ export const statusSchema = z.discriminatedUnion("phase", [
   }),
 ]) satisfies z.ZodType<Status>;
 
-const SOCKET_ROOT = "/run/bank-import";
+// Tests point this at a temporary folder.
+const SOCKET_ROOT = process.env.BANK_IMPORT_RUN_DIR ?? "/run/bank-import";
 export const PURCHASE_STATUS_DIR = SOCKET_ROOT + "/mail-status";
 export const PURCHASE_STATUS_FILE = "purchase-status.json";
 

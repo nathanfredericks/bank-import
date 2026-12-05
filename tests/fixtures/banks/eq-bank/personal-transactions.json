@@ -1,0 +1,8 @@
+{"Data":{"Transaction":[
+{"AccountId":"200012345","TransactionId":"PT-20261124-0001","Amount":{"Amount":"1500.00","Currency":"CAD"},"CreditDebitIndicator":"Credit","Status":"Booked","BookingDateTime":"2026-11-24T08:15:30.000Z","ValueDateTime":"2026-11-24T08:15:30.000Z","TransactionInformation":"Transfer from BMO"},
+{"AccountId":"200012345","TransactionId":"PT-20261120-0002","Amount":{"Amount":"250.00","Currency":"CAD"},"CreditDebitIndicator":"Debit","Status":"Booked","BookingDateTime":"2026-11-20T12:00:00.000Z","TransactionInformation":"Transfer to EQ Bank Card"},
+{"AccountId":"200012345","TransactionId":"PT-20261031-0003","Amount":{"Amount":"3.215","Currency":"CAD"},"CreditDebitIndicator":"Credit","Status":"Booked","BookingDateTime":"2026-10-31T23:59:59.000Z","TransactionInformation":"Interest"},
+{"AccountId":"200012345","TransactionId":"PT-20261029-0004","Amount":{"Amount":"0.00","Currency":"CAD"},"CreditDebitIndicator":"Debit","Status":"Booked","BookingDateTime":"2026-10-29T10:00:00.000Z","TransactionInformation":"Caf\ud800 refund reversal"},
+{"AccountId":"200012345","TransactionId":"PT-\ud800-0005","Amount":{"Amount":"20.00","Currency":"CAD"},"CreditDebitIndicator":"Debit","Status":"Booked","BookingDateTime":"2026-08-28T10:00:00.000Z","TransactionInformation":"First day of the window"},
+{"AccountId":"200012345","TransactionId":"PT-20260827-0006","Amount":{"Amount":"99.00","Currency":"CAD"},"CreditDebitIndicator":"Debit","Status":"Booked","BookingDateTime":"2026-08-27T10:00:00.000Z","TransactionInformation":"Before the window"}
+]},"Links":{"Self":"/accounts/200012345/transactions"},"Meta":{"TotalPages":1,"ListEnd":true}}

@@ -1,0 +1,111 @@
+{
+  "kind": "posted",
+  "accounts": [
+    {
+      "id": "43eee1ad-387b-5a73-9ad0-b77e26ce3f1a",
+      "transactions": [
+        {
+          "date": "2026-11-26",
+          "amountMilliunits": 2500000,
+          "description": "PAYROLL DEPOSIT ACME CO",
+          "importId": "YNAB:2500000:2026-11-26:1"
+        },
+        {
+          "date": "2026-11-25",
+          "amountMilliunits": 42,
+          "description": "Interest",
+          "importId": "YNAB:42:2026-11-25:1"
+        },
+        {
+          "date": "2026-11-18",
+          "amountMilliunits": -45670,
+          "description": "INTERAC E-TRANSFER SENT",
+          "importId": "YNAB:-45670:2026-11-18:1"
+        },
+        {
+          "date": "2026-11-18",
+          "amountMilliunits": -45670,
+          "description": "INTERAC E-TRANSFER SENT",
+          "importId": "YNAB:-45670:2026-11-18:2"
+        },
+        {
+          "date": "2026-11-15",
+          "amountMilliunits": 420,
+          "description": "Interest",
+          "importId": "YNAB:420:2026-11-15:1"
+        },
+        {
+          "date": "2026-11-10",
+          "amountMilliunits": -100000,
+          "description": "Branch transaction",
+          "importId": "YNAB:-100000:2026-11-10:1"
+        },
+        {
+          "date": "2026-11-09",
+          "amountMilliunits": -1500,
+          "description": "Branch transaction",
+          "importId": "YNAB:-1500:2026-11-09:1"
+        },
+        {
+          "date": "2026-11-09",
+          "amountMilliunits": 0,
+          "description": "GST CANADA",
+          "importId": "YNAB:0:2026-11-09:1"
+        },
+        {
+          "date": "2026-08-28",
+          "amountMilliunits": -17950,
+          "description": "MONTHLY PLAN FEE",
+          "importId": "YNAB:-17950:2026-08-28:1"
+        }
+      ]
+    },
+    {
+      "id": "5d258211-f296-5df4-81bb-74426157196c",
+      "transactions": [
+        {
+          "date": "2026-11-21",
+          "amountMilliunits": -4350,
+          "description": "TIM HORTONS #1234 HALIFAX NS",
+          "importId": "YNAB:-4350:2026-11-21:1"
+        },
+        {
+          "date": "2026-11-21",
+          "amountMilliunits": -12300,
+          "description": "AMAZON.CA AMAZON.CA ON",
+          "importId": "YNAB:-12300:2026-11-21:1"
+        },
+        {
+          "date": "2026-11-21",
+          "amountMilliunits": -12300,
+          "description": "AMAZON.CA AMAZON.CA ON",
+          "importId": "YNAB:-12300:2026-11-21:2"
+        },
+        {
+          "date": "2026-11-20",
+          "amountMilliunits": -1005,
+          "description": "SOBEYS #632 HALIFAX NS",
+          "importId": "YNAB:-1005:2026-11-20:1"
+        },
+        {
+          "date": "2026-11-20",
+          "amountMilliunits": -290,
+          "description": "NETFLIX.COM",
+          "importId": "YNAB:-290:2026-11-20:1"
+        },
+        {
+          "date": "2026-11-19",
+          "amountMilliunits": 500000,
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "importId": "YNAB:500000:2026-11-19:1"
+        },
+        {
+          "date": "2026-11-02",
+          "amountMilliunits": 0,
+          "description": "ANNUAL FEE REVERSAL ADJ",
+          "importId": "YNAB:0:2026-11-02:1"
+        }
+      ]
+    }
+  ]
+}

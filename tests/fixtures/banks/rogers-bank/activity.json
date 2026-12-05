@@ -1,0 +1,9 @@
+{"activitySummary":{"totalCount":7,"hasError":false,"activities":[
+{"referenceNumber":"R-0001","activityType":"TRANSACTION","date":"2026-11-24","postedDate":"2026-11-25","merchant":{"name":"SHELL C12345","category":"Gas Stations"},"amount":{"value":61.10,"currency":"CAD"},"activityStatus":"APPROVED"},
+{"referenceNumber":"R-0002","activityType":"TRANSACTION","date":"2026-11-24","postedDate":"2026-11-26","merchant":{"name":"SHELL C12345","category":"Gas Stations"},"amount":{"value":61.1,"currency":"CAD"},"activityStatus":"APPROVED"},
+{"referenceNumber":"R-0003","activityType":"PAYMENT","date":"2026-11-20","postedDate":"2026-11-22","merchant":{"name":"PAYMENT - THANK YOU"},"amount":{"value":-500.00,"currency":"CAD"},"activityStatus":"APPROVED"},
+{"referenceNumber":"R-0004","activityType":"TRANSACTION","date":"2026-11-19","postedDate":"2026-11-20","merchant":{"name":"APPLE.COM/BILL","category":"Digital Goods"},"amount":{"value":0.29,"currency":"CAD"},"activityStatus":"APPROVED"},
+{"referenceNumber":"R-0005","activityType":"TRANSACTION","date":"2026-11-18","postedDate":"2026-11-19","merchant":{"name":"FOREIGN TXN FEE"},"amount":{"value":1.005,"currency":"CAD"},"activityStatus":"APPROVED"},
+{"referenceNumber":"R-0006","activityType":"TRANSACTION","date":"2026-11-17","postedDate":"2026-11-18","merchant":{"name":"PRICE ADJUSTMENT"},"amount":{"value":0,"currency":"CAD"},"activityStatus":"APPROVED"},
+{"referenceNumber":"R-0007","activityType":"TRANSACTION","date":"2026-11-26","postedDate":null,"merchant":{"name":"PENDING COFFEE"},"amount":{"value":3.45,"currency":"CAD"},"activityStatus":"PENDING"}
+]}}

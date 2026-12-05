@@ -1,0 +1,57 @@
+{
+  "kind": "posted",
+  "accounts": [
+    {
+      "id": "4eababb1-34a5-5852-a903-85ced7f5447c",
+      "transactions": [
+        {
+          "importId": "AMX:6be72f3317897436aee6f1cf13155c90",
+          "date": "2026-11-25",
+          "amountMilliunits": -28400,
+          "description": "UBER CANADA/UBEREATS TORONTO"
+        },
+        {
+          "importId": "AMX:6d0a5c9f9643c10e1724d05094973c5e",
+          "date": "2026-11-25",
+          "amountMilliunits": -28400,
+          "description": "UBER CANADA/UBEREATS TORONTO"
+        },
+        {
+          "importId": "AMX:4ca0bad43f8b4302d01114ff45db57b2",
+          "date": "2026-11-14",
+          "amountMilliunits": 512770,
+          "description": "PAYMENT RECEIVED - THANK YOU"
+        },
+        {
+          "importId": "AMX:04d23c31715b1b81534bd4a3f2d2554d",
+          "date": "2026-11-14",
+          "amountMilliunits": 0,
+          "description": "MEMBERSHIP REWARDS CREDIT"
+        },
+        {
+          "importId": "AMX:628642343c85bae66bc66b50999e4c43",
+          "date": "2026-11-01",
+          "amountMilliunits": -290,
+          "description": "SPOTIFY P1A2B3C4D5 STOCKHOLM"
+        }
+      ]
+    },
+    {
+      "id": "a92a1fc7-ee6f-5678-8b46-d09eb7e431fa",
+      "transactions": [
+        {
+          "importId": "AMX:9cca3b66707c2c0061d851223b9245cd",
+          "date": "2026-11-20",
+          "amountMilliunits": -1012500,
+          "description": "AIR CANADA 0142123456789"
+        },
+        {
+          "importId": "AMX:d27752f08212ff304121a500c0f2aa7a",
+          "date": "2026-11-20",
+          "amountMilliunits": 1012500,
+          "description": "AIR CANADA REFUND"
+        }
+      ]
+    }
+  ]
+}
