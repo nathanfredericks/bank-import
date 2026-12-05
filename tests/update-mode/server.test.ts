@@ -1,0 +1,169 @@
+// Black-box tests for the update mode server: a real process, a stand-in sync container on its
+// unix socket, and requests made the way Tailscale Serve and the page make them.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { WebSocket, WebSocketServer } from "ws";
+import {
+  repoRoot,
+  shortTempDir,
+  startService,
+} from "../helpers/services.ts";
+
+const origin = "https://import.example.ts.net";
+const owner = "owner@example.com";
+const ownerHeaders = {
+  "tailscale-user-login": owner,
+  host: "import.example.ts.net",
+};
+
+async function freePort() {
+  const server = createNetServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  server.close();
+  if (!address || typeof address === "string") throw new Error("No port");
+  return address.port;
+}
+
+function get(port: number, headers: Record<string, string>) {
+  return new Promise<{ status: number; headers: Record<string, unknown> }>(
+    (resolve, reject) => {
+      const outgoing = request(
+        { host: "127.0.0.1", port, path: "/", headers },
+        (response) => {
+          response.resume();
+          response.on("end", () =>
+            resolve({
+              status: response.statusCode ?? 0,
+              headers: response.headers,
+            }),
+          );
+        },
+      );
+      outgoing.on("error", reject);
+      outgoing.end();
+    },
+  );
+}
+
+test("update mode server", async (t) => {
+  // The server reads the built page at startup; use a stand-in when it hasn't been built.
+  const page = join(repoRoot, "src/update-mode/web/index.html");
+  if (!existsSync(page)) {
+    writeFileSync(page, "<html><script>void 0</script></html>");
+    t.after(() => rmSync(page));
+  }
+  const dir = shortTempDir(t);
+  const runDir = join(dir, "run");
+  mkdirSync(join(runDir, "mail-status"), { recursive: true });
+
+  // A stand-in for the Questrade sync container: sends its status and records commands.
+  const commands: unknown[] = [];
+  const syncSocket = join(runDir, "questrade", "service.sock");
+  mkdirSync(dirname(syncSocket), { recursive: true });
+  const sync = createServer();
+  const syncViewers = new WebSocketServer({ server: sync, path: "/status" });
+  syncViewers.on("connection", (ws) => {
+    ws.send(
+      JSON.stringify({
+        bank: "questrade",
+        attempt: "a1",
+        revision: 3,
+        phase: "done",
+        message: "Import complete",
+        connected: true,
+        attention: false,
+      }),
+    );
+    ws.on("message", (raw) => commands.push(JSON.parse(raw.toString())));
+  });
+  sync.listen(syncSocket);
+  await once(sync, "listening");
+  t.after(() => {
+    for (const ws of syncViewers.clients) ws.terminate();
+    sync.close();
+  });
+
+  const port = await freePort();
+  const service = startService(t, "src/update-mode/server.ts", {
+    BANK_IMPORT_RUN_DIR: runDir,
+    STATE_DIR: join(dir, "state"),
+    PUBLIC_ORIGIN: origin,
+    TAILSCALE_OWNER: owner,
+    UPDATE_MODE_PORT: String(port),
+  });
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    try {
+      await get(port, {});
+      break;
+    } catch (error) {
+      if (Date.now() > deadline || service.child.exitCode !== null) {
+        throw new Error("Server did not start:\n" + service.output(), {
+          cause: error,
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  await t.test("the owner gets the page with its security headers", async () => {
+    const reply = await get(port, ownerHeaders);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers["cache-control"], "no-store");
+    assert.equal(reply.headers["x-content-type-options"], "nosniff");
+    assert.match(
+      String(reply.headers["content-security-policy"]),
+      /script-src 'sha256-[^']+'/,
+    );
+  });
+
+  await t.test("anyone else gets 403", async () => {
+    for (const headers of [
+      {},
+      { ...ownerHeaders, "tailscale-user-login": "someone@example.com" },
+      { ...ownerHeaders, host: "other.example.ts.net" },
+    ]) {
+      assert.equal((await get(port, headers)).status, 403);
+    }
+  });
+
+  // Opens /live the way the browser does behind Tailscale Serve.
+  const openPage = () =>
+    new WebSocket(`ws://127.0.0.1:${port}/live`, {
+      headers: { ...ownerHeaders, origin },
+    });
+
+  await t.test("the page gets each connection's status, and a checked command reaches that connection", async () => {
+    const ws = openPage();
+    t.after(() => ws.terminate());
+    const [first] = (await once(ws, "message")) as [Buffer];
+    let view = JSON.parse(first.toString()) as Record<string, { phase: string }>;
+    while (!view.questrade) {
+      const [next] = (await once(ws, "message")) as [Buffer];
+      view = JSON.parse(next.toString());
+    }
+    assert.equal(view.questrade.phase, "done");
+    const command = { type: "start", attempt: "a1", revision: 3 };
+    ws.send(JSON.stringify({ bank: "questrade", command }));
+    const until = Date.now() + 5_000;
+    while (!commands.length && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(commands, [command]);
+  });
+
+  await t.test("a malformed command closes the page's connection", async () => {
+    const ws = openPage();
+    await once(ws, "message");
+    ws.send(JSON.stringify({ bank: "questrade", command: { type: "explode" } }));
+    const [code] = (await once(ws, "close")) as [number];
+    assert.equal(code, 1008);
+    assert.equal(commands.length, 1);
+  });
+});

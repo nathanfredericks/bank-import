@@ -46,7 +46,7 @@ const logos = {
 export function Icon({ bank }: { bank: Bank }) {
   return <Avatar alt="" src={logos[bank]} variant="rounded" />;
 }
-export function Connections({
+export function ConnectionList({
   rows,
   compact,
 }: {

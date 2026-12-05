@@ -17,6 +17,8 @@ export async function notify(notice: {
   message: string;
   url: string;
   urlTitle: string;
+  priority?: number; // Pushover priority, -2 to 2; Pushover's default is 0
+  sound?: string; // Pushover sound name; the user's default when left out
 }) {
   const keys = credentials();
   if (!keys) throw new Error("Notifications are not configured");
@@ -30,6 +32,8 @@ export async function notify(notice: {
       message: notice.message,
       url: notice.url,
       url_title: notice.urlTitle,
+      ...(notice.priority !== undefined && { priority: String(notice.priority) }),
+      ...(notice.sound !== undefined && { sound: notice.sound }),
     }),
   });
   if (!response.ok) throw new Error("Notification delivery failed");

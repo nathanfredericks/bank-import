@@ -41,11 +41,10 @@ const expectedSyncResult = JSON.parse(readFixture("banks/questrade/sync-result.j
 type WriterMode = "write" | "preview" | "fail";
 function writerReply(mode: WriterMode, res: ServerResponse) {
   if (mode === "fail") res.writeHead(422).end();
-  else if (mode === "preview") res.writeHead(204, { "x-import-mode": "preview" }).end();
-  else res.writeHead(204).end();
+  else res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ preview: mode === "preview" }));
 }
 function syncResultIn(body: string): unknown {
-  return (JSON.parse(body) as { snapshot: unknown }).snapshot;
+  return JSON.parse(body);
 }
 
 const isFinished = (status: Status) =>
@@ -198,11 +197,5 @@ test("Questrade sync service", async (t) => {
     assert.deepEqual(replies.map((reply) => reply.status), [404, 404]);
   });
 
-  await t.test("a malformed command closes the viewer's connection", async () => {
-    const other = new MessageFeed<Status>("ws+unix://" + socket + ":/status");
-    await other.opened();
-    await other.next(() => true);
-    other.send({ type: "explode" });
-    assert.equal(await other.closed(), 1008);
-  });
+  // Malformed commands are rejected by the update mode server (tests/update-mode/server.test.ts).
 });

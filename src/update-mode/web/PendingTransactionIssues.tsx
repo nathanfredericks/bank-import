@@ -17,7 +17,7 @@ const names = {
   unknown: "Purchase email",
 } as const;
 type PurchaseIssue = { bank: keyof typeof names };
-export interface PurchaseInspection {
+export interface PendingTransactionStatus {
   issues: readonly PurchaseIssue[];
 }
 
@@ -35,7 +35,11 @@ function Explanation() {
   );
 }
 
-export function PurchaseStatus({ status }: { status?: PurchaseInspection }) {
+export function PendingTransactionIssues({
+  status,
+}: {
+  status?: PendingTransactionStatus;
+}) {
   const id = useId();
   if (!status?.issues.length) return null;
   return (
@@ -44,8 +48,9 @@ export function PurchaseStatus({ status }: { status?: PurchaseInspection }) {
         Purchase mail
       </Typography>
       <div>
-        {status.issues.map(({ bank }) => {
-          const panel = id + "-" + bank;
+        {status.issues.map(({ bank }, index) => {
+          // Two emails from the same bank can both fail, so the bank alone isn't unique.
+          const panel = id + "-" + index;
           return (
             <Accordion key={panel}>
               <AccordionSummary

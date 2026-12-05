@@ -13,6 +13,15 @@ export function modelFromEnv(env: NodeJS.ProcessEnv): Model | undefined {
   };
 }
 
+// The model service replied with a non-2xx HTTP status.
+export class ModelRequestFailed extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("Model request failed: HTTP " + status);
+    this.status = status;
+  }
+}
+
 // The model answered, but not with usable JSON. Retrying the same input won't help.
 export class BadModelAnswer extends Error {}
 
@@ -28,7 +37,7 @@ const responsesReply = z.object({
 });
 
 // Sends one request to the Responses API with a strict JSON schema and returns the
-// parsed answer. Network errors, timeouts and non-2xx replies throw a plain Error;
+// parsed answer. Network errors and timeouts throw a plain Error, non-2xx replies ModelRequestFailed;
 // an answer that doesn't match `answer` throws BadModelAnswer.
 export async function askModel<T>(
   model: Model,
@@ -69,7 +78,7 @@ export async function askModel<T>(
         : { store: false }),
     }),
   });
-  if (!response.ok) throw new Error("Model request failed: HTTP " + response.status);
+  if (!response.ok) throw new ModelRequestFailed(response.status);
 
   const reply = responsesReply.safeParse(await response.json());
   if (!reply.success) throw new BadModelAnswer("Unexpected model reply");

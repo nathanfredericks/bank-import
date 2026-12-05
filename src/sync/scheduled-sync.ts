@@ -1,6 +1,6 @@
 // CLI that Ofelia runs to start a bank's scheduled sync: node src/sync/scheduled-sync.ts <bank>.
-import { bankSchema } from "../shared/connection-status-schemas.ts";
-import { postLocal, socket } from "../shared/sockets.ts";
+import { isBankId } from "../shared/banks.ts";
+import { postJson, socket } from "../shared/sockets.ts";
 
 // Questrade closes at 16:00 New York; Ofelia runs hourly in the container time
 // zone, so Questrade runs only at 16:00 New York on weekdays.
@@ -22,7 +22,8 @@ export function questradeDue(now: Date) {
 
 // Runs only as the CLI, not when a test imports questradeDue.
 if (import.meta.main) {
-  const bank = bankSchema.parse(process.argv[2]);
+  const bank = process.argv[2];
+  if (!isBankId(bank)) throw new Error("Unknown bank " + bank);
   if (bank === "questrade" && !questradeDue(new Date())) process.exit(0);
-  await postLocal(socket(bank), "/schedule", null);
+  await postJson(socket(bank), "/schedule", null);
 }

@@ -55,33 +55,3 @@ export function postJson<T>(
     clientRequest.end(JSON.stringify(body));
   });
 }
-
-// Old form of postJson; removed once every caller has switched.
-export function postLocal(path: string, route: string, data: unknown) {
-  return new Promise<"write" | "preview">((resolve, reject) => {
-    const clientRequest = request(
-      {
-        socketPath: path,
-        path: route,
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(120_000),
-      },
-      (response) => {
-        response.resume();
-        response.on("end", () => {
-          if (response.statusCode !== 204) {
-            reject(new Error("Local operation was not confirmed."));
-          } else if (response.headers["x-import-mode"] === "preview") {
-            resolve("preview");
-          } else {
-            resolve("write");
-          }
-        });
-        response.on("error", reject);
-      },
-    );
-    clientRequest.on("error", reject);
-    clientRequest.end(JSON.stringify(data));
-  });
-}
