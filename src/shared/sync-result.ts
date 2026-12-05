@@ -31,9 +31,9 @@ export const syncResultSchema = z.discriminatedUnion("kind", [
   balancesSyncResult,
 ]);
 
-export type PostedSnapshot = z.infer<typeof transactionsSyncResult>;
-export type BalanceSnapshot = z.infer<typeof balancesSyncResult>;
-export type Snapshot = z.infer<typeof syncResultSchema>;
+export type TransactionsSyncResult = z.infer<typeof transactionsSyncResult>;
+export type BalancesSyncResult = z.infer<typeof balancesSyncResult>;
+export type SyncResult = z.infer<typeof syncResultSchema>;
 
 // POST /pending body. Reply: 200 { payeeName: string | null }.
 export const pendingTransactionSchema = z.strictObject({

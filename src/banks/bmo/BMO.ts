@@ -2,7 +2,7 @@
 import type { Page, Response } from "playwright";
 import type { z } from "zod";
 import { halifaxWindow } from "../../shared/dates.ts";
-import type { PostedSnapshot } from "../../shared/sync-result.ts";
+import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { occurrenceImportId, parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
 import {
@@ -265,7 +265,7 @@ export class BMO extends BrowserBank {
       });
       if (home) checkStatus(home.status(), home.headers()["retry-after"]);
     }
-    return { kind: "posted", accounts: result } satisfies PostedSnapshot;
+    return { kind: "posted", accounts: result } satisfies TransactionsSyncResult;
   }
 
   // Opens the account's page, which asks BMO for its own activity, and returns that response.

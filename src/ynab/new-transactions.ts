@@ -1,9 +1,9 @@
 // Pure: which synced transactions YNAB doesn't have yet, as transactions to create.
-import type { PostedSnapshot } from "../shared/sync-result.ts";
+import type { TransactionsSyncResult } from "../shared/sync-result.ts";
 import type { MatchedAccount } from "./accounts.ts";
 import type { SaveTransaction } from "./api.ts";
 
-type PostedAccount = PostedSnapshot["accounts"][number];
+type PostedAccount = TransactionsSyncResult["accounts"][number];
 
 // YNAB rejects longer payee names.
 const payeeNameLimit = 200;

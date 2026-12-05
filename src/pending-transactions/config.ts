@@ -3,7 +3,7 @@ import { z } from "zod";
 import { modelFromEnv, type Model } from "../shared/ai.ts";
 import { required } from "../shared/env.ts";
 
-const purchaseConfig = z.object({
+const configSchema = z.object({
   bucket: z.string().min(1),
   email: z.array(
     z.object({
@@ -19,7 +19,7 @@ const purchaseConfig = z.object({
   }),
 });
 
-export type Config = z.infer<typeof purchaseConfig> & {
+export type Config = z.infer<typeof configSchema> & {
   // Mail sent or delivered before this moment belongs to the previous importer.
   handoffAt: Date;
   // Names like "Square" that the model must keep out of the merchant.
@@ -29,9 +29,9 @@ export type Config = z.infer<typeof purchaseConfig> & {
 export function loadConfig(): { config: Config; model: Model } {
   // The JSON parse error would quote the setting, so only its name is reported.
   const text = required("PURCHASE_CONFIG");
-  let source: z.infer<typeof purchaseConfig>;
+  let source: z.infer<typeof configSchema>;
   try {
-    source = purchaseConfig.parse(JSON.parse(text));
+    source = configSchema.parse(JSON.parse(text));
   } catch {
     throw new Error("PURCHASE_CONFIG is invalid");
   }

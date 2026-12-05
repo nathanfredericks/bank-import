@@ -4,7 +4,7 @@ import { open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { z } from "zod";
 import { required } from "../../shared/env.ts";
-import type { BalanceSnapshot } from "../../shared/sync-result.ts";
+import type { BalancesSyncResult } from "../../shared/sync-result.ts";
 import { Bank } from "../Bank.ts";
 import { ConnectionError, throttled } from "../connection-errors.ts";
 import {
@@ -55,7 +55,7 @@ export class Questrade extends Bank {
         );
         result.push({ id, balanceMilliunits: cadEquity(combinedBalances) });
       }
-      return { kind: "balances", accounts: result } satisfies BalanceSnapshot;
+      return { kind: "balances", accounts: result } satisfies BalancesSyncResult;
     } catch (error) {
       this.signal.throwIfAborted();
       if (error instanceof ConnectionError) throw error;

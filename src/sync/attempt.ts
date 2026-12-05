@@ -12,7 +12,7 @@ import type { BankId } from "../shared/banks.ts";
 import type { ImportReply } from "../shared/sync-result.ts";
 
 // What a bank's sync uses to report progress and ask the owner for MFA choices and codes.
-export interface ReaderFlow {
+export interface BankFlow {
   signal: AbortSignal;
   progress(text: string): void;
   choose(methods: string[], message?: string): Promise<string>;
@@ -21,7 +21,7 @@ export interface ReaderFlow {
 }
 
 // What the sync server adds after the bank is read: the hand-off to YNAB import.
-export interface SyncFlow extends ReaderFlow {
+export interface SyncFlow extends BankFlow {
   importing(): void;
 }
 

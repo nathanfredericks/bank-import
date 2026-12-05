@@ -2,7 +2,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Frame, Locator, Page, Request, Response } from "playwright";
 import { bankLabels } from "../shared/banks.ts";
-import type { Snapshot } from "../ynab/plan.ts";
+import type { SyncResult } from "../shared/sync-result.ts";
 import { Bank } from "./Bank.ts";
 import { openTab, parkOnBlankPage, type Tab } from "./browser.ts";
 import {
@@ -95,18 +95,18 @@ export abstract class BrowserBank extends Bank {
   // bank response that proves the session is open, usually the account summary.
   protected abstract login(): Promise<Response>;
   // Reads every expected account, starting from the response login() returned.
-  protected abstract readAccounts(summary: Response): Promise<Snapshot>;
+  protected abstract readAccounts(summary: Response): Promise<SyncResult>;
 
   // Aborts when the sync is canceled, times out, or a page guard fails.
   protected override get signal() {
     return this.syncSignal;
   }
 
-  async sync(): Promise<Snapshot> {
+  async sync(): Promise<SyncResult> {
     const tab = await openTab(this.flow.signal);
     this.page = tab.page;
     try {
-      const snapshot = await this.signInAndRead();
+      const result = await this.signInAndRead();
       this.flow.signal.throwIfAborted();
       try {
         await this.keep(tab);
@@ -117,7 +117,7 @@ export abstract class BrowserBank extends Bank {
           JSON.stringify({ event: "bank_browser_park_failed", bank: this.bank }),
         );
       }
-      return snapshot;
+      return result;
     } catch (error) {
       // After the bank accepted the login, keep the signed-in tab for the next try.
       if (
@@ -160,12 +160,12 @@ export abstract class BrowserBank extends Bank {
       this.stage("navigation");
       await this.openHome();
       this.stage("discovery");
-      const snapshot = await Promise.race([
+      const result = await Promise.race([
         this.untilStopped(),
         this.loginThenReadAccounts(),
       ]);
       this.signal.throwIfAborted();
-      return snapshot;
+      return result;
     } catch (error) {
       throw this.failure(error);
     } finally {

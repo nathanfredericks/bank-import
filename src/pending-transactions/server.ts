@@ -6,8 +6,8 @@ import { bankLabels } from "../shared/banks.ts";
 import { notificationsEnabled, notify } from "../shared/notify.ts";
 import {
   postJson,
-  PURCHASE_STATUS_DIR,
-  PURCHASE_STATUS_FILE,
+  PENDING_STATUS_DIR,
+  PENDING_STATUS_FILE,
   socket,
 } from "../shared/sockets.ts";
 import { writeJson } from "../shared/state.ts";
@@ -17,7 +17,7 @@ import { inbox, type Issue } from "./inbox.ts";
 import { readAlert } from "./read-alert.ts";
 
 const { config, model } = loadConfig();
-const statusPath = join(PURCHASE_STATUS_DIR, PURCHASE_STATUS_FILE);
+const statusPath = join(PENDING_STATUS_DIR, PENDING_STATUS_FILE);
 let published: string | undefined;
 
 // The update mode page shows these; it accepts at most 8.

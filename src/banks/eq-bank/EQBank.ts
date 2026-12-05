@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { Page, Response } from "playwright";
 import type { z } from "zod";
 import { halifaxWindow } from "../../shared/dates.ts";
-import type { PostedSnapshot } from "../../shared/sync-result.ts";
+import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { accountId, parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
 import { incomplete } from "../connection-errors.ts";
@@ -139,7 +139,7 @@ export class EQBank extends BrowserBank {
       pages.push(page);
     }
 
-    return buildSnapshot({
+    return buildSyncResult({
       startDate,
       endDate,
       personal: {
@@ -178,7 +178,7 @@ type Input = {
 };
 
 // The sync result for the personal account and the card, in that order.
-export function buildSnapshot(input: Input) {
+export function buildSyncResult(input: Input) {
   const personal = accountId(input.personal.accountNumber);
   const card = accountId(input.card.accountNumber);
   return {
@@ -187,7 +187,7 @@ export function buildSnapshot(input: Input) {
       { id: personal, transactions: personalTransactions(input, personal) },
       { id: card, transactions: cardTransactions(input, card) },
     ],
-  } satisfies PostedSnapshot;
+  } satisfies TransactionsSyncResult;
 }
 
 function hash(value: string) {

@@ -1,6 +1,6 @@
 // Black-box tests for a bank's sync service, using Questrade (API-only, so no browser):
-// real process and sockets, a stand-in YNAB writer socket, and a fake Questrade API over fetch.
-// They check only what the update mode page and the writer can see, so they hold across the refactor.
+// real process and sockets, a stand-in YNAB service socket, and a fake Questrade API over fetch.
+// They check only what the update mode page and the YNAB service can see, so they hold across the refactor.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,10 +36,10 @@ const margin = accountId("51234568");
 const apiServer = "https://api01.iq.questrade.com/";
 const expectedSyncResult = JSON.parse(readFixture("banks/questrade/sync-result.json"));
 
-// How the writer answers /snapshot, and where the sync result sits in the request.
-// These are the only places the tests know the writer protocol.
-type WriterMode = "write" | "preview" | "fail";
-function writerReply(mode: WriterMode, res: ServerResponse) {
+// How the YNAB service answers /snapshot, and where the sync result sits in the request.
+// These are the only places the tests know the YNAB service protocol.
+type ImportMode = "write" | "preview" | "fail";
+function importReply(mode: ImportMode, res: ServerResponse) {
   if (mode === "fail") res.writeHead(422).end();
   else res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ preview: mode === "preview" }));
 }
@@ -74,18 +74,18 @@ test("Questrade sync service", async (t) => {
     readFetchLog(fetchEnv.FAKE_FETCH_LOG).filter((request) => request.url.startsWith("https://login.questrade.com/"))
       .length;
 
-  let writerMode: WriterMode = "write";
-  const writerBodies: string[] = [];
+  let importMode: ImportMode = "write";
+  const importBodies: string[] = [];
   await fakeSocketServer(t, join(runDir, "writer-questrade", "service.sock"), (req, body, res) => {
     if (req.method !== "POST" || req.url !== "/snapshot") {
       res.writeHead(404).end();
       return;
     }
-    writerBodies.push(body);
-    writerReply(writerMode, res);
+    importBodies.push(body);
+    importReply(importMode, res);
   });
 
-  const reader = startService(t, "src/sync/server.ts", {
+  const syncService = startService(t, "src/sync/server.ts", {
     ...fetchEnv,
     BANK_IMPORT_RUN_DIR: runDir,
     BANK_ID: "questrade",
@@ -96,7 +96,7 @@ test("Questrade sync service", async (t) => {
     QUESTRADE_TOKEN_FILE: tokenFile,
   });
   const socket = join(runDir, "questrade", "service.sock");
-  await waitForFiles(reader, [socket]);
+  await waitForFiles(syncService, [socket]);
   const feed = new MessageFeed<Status>("ws+unix://" + socket + ":/status");
   t.after(() => feed.close());
   await feed.opened();
@@ -117,7 +117,7 @@ test("Questrade sync service", async (t) => {
     assert.equal(first.revision, 0);
   });
 
-  await t.test("POST /schedule runs a sync that sends Questrade balances to the writer", async () => {
+  await t.test("POST /schedule runs a sync that sends Questrade balances to the YNAB service", async () => {
     const from = feed.messages.length;
     const done = await scheduledSync();
     assert.equal(done.phase, "done");
@@ -130,8 +130,8 @@ test("Questrade sync service", async (t) => {
     for (const [index, status] of seen.entries()) {
       if (index) assert.ok(status.revision > seen[index - 1]!.revision);
     }
-    assert.equal(writerBodies.length, 1);
-    assert.deepEqual(syncResultIn(writerBodies[0]!), expectedSyncResult);
+    assert.equal(importBodies.length, 1);
+    assert.deepEqual(syncResultIn(importBodies[0]!), expectedSyncResult);
     // The refresh token was spent and its replacement saved.
     assert.equal(
       JSON.parse(readFileSync(tokenFile, "utf8")).refreshToken,
@@ -158,7 +158,7 @@ test("Questrade sync service", async (t) => {
     }
     await sleep(200);
     assert.equal(tokenRequests(), tokensBefore);
-    assert.equal(writerBodies.length, 1);
+    assert.equal(importBodies.length, 1);
   });
 
   await t.test("a start for the current sync and revision runs a new sync", async () => {
@@ -169,24 +169,24 @@ test("Questrade sync service", async (t) => {
     assert.notEqual(started.attempt, current.attempt);
     const done = await feed.next((status) => status.attempt === started.attempt && isFinished(status), from);
     assert.equal(done.phase, "done");
-    assert.equal(writerBodies.length, 2);
+    assert.equal(importBodies.length, 2);
   });
 
-  await t.test("when the writer refuses the result, the sync fails as incomplete", async () => {
-    writerMode = "fail";
+  await t.test("when the YNAB service refuses the result, the sync fails as incomplete", async () => {
+    importMode = "fail";
     const failed = await scheduledSync();
     assert.equal(failed.phase, "failed");
     assert.equal(failed.problem, "incomplete");
     assert.equal(failed.connected, true);
   });
 
-  await t.test("when the writer only previews, the sync is done with preview set", async () => {
-    writerMode = "preview";
+  await t.test("when the YNAB service only previews, the sync is done with preview set", async () => {
+    importMode = "preview";
     const done = await scheduledSync();
     assert.equal(done.phase, "done");
     assert.equal(done.preview, true);
     assert.equal(done.problem, undefined);
-    writerMode = "write";
+    importMode = "write";
   });
 
   await t.test("unknown HTTP routes get 404", async () => {

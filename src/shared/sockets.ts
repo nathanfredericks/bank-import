@@ -7,8 +7,8 @@ import { text } from "node:stream/consumers";
 
 // Tests point this at a temporary folder.
 const SOCKET_ROOT = process.env.BANK_IMPORT_RUN_DIR ?? "/run/bank-import";
-export const PURCHASE_STATUS_DIR = SOCKET_ROOT + "/mail-status";
-export const PURCHASE_STATUS_FILE = "purchase-status.json";
+export const PENDING_STATUS_DIR = SOCKET_ROOT + "/mail-status";
+export const PENDING_STATUS_FILE = "purchase-status.json";
 
 export function socket(role: string) {
   return `${SOCKET_ROOT}/${role}/service.sock`;

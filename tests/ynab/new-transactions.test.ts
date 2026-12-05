@@ -1,7 +1,7 @@
 // Tests for matching sync-result accounts to YNAB and choosing which transactions are new.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { syncResultSchema, type PostedSnapshot } from "../../src/shared/sync-result.ts";
+import { syncResultSchema, type TransactionsSyncResult } from "../../src/shared/sync-result.ts";
 import { matchAccounts } from "../../src/ynab/accounts.ts";
 import { newTransactions } from "../../src/ynab/new-transactions.ts";
 import rogersRef from "../fixtures/ynab-rogers-reference.json" with { type: "json" };
@@ -21,7 +21,7 @@ const rogersImportIds = new Map(
 );
 
 function plan(
-  snapshot: PostedSnapshot,
+  snapshot: TransactionsSyncResult,
   reference: { accountMap: Record<string, string | null>; accounts: typeof rogersRef.accounts },
   importIds = rogersImportIds,
   cutoffDate?: string,

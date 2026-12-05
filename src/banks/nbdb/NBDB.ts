@@ -1,6 +1,6 @@
 // NBDB (National Bank Direct Brokerage): signs in on client.bnc.ca and reads each account's Canadian-dollar total.
 import type { Locator, Page, Response } from "playwright";
-import type { BalanceSnapshot } from "../../shared/sync-result.ts";
+import type { BalancesSyncResult } from "../../shared/sync-result.ts";
 import { parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
 import { ConnectionError } from "../connection-errors.ts";
@@ -230,7 +230,7 @@ export class NBDB extends BrowserBank {
 
   protected async readAccounts(summary: Response) {
     const found = portfolioAccounts(await this.readJson(summary));
-    return balanceSnapshot(this.matchAccounts(found, (account) => account.acctNo));
+    return buildSyncResult(this.matchAccounts(found, (account) => account.acctNo));
   }
 
   // NBDB's wealth bearer lives in the page's memory. Keeping the signed-in tab open leaves
@@ -393,7 +393,7 @@ type PortfolioAccount = ReturnType<typeof portfolioAccounts>[number];
 
 // Each account's Canadian-dollar total, as the sync result. NBDB totals can carry more
 // than three decimals, so they are rounded to the nearest milliunit.
-export function balanceSnapshot(
+export function buildSyncResult(
   accounts: { id: string; account: PortfolioAccount }[],
 ) {
   return {
@@ -404,5 +404,5 @@ export function balanceSnapshot(
         account.accountSummaryEvalByCurrency.CAD.total * 1000,
       ),
     })),
-  } satisfies BalanceSnapshot;
+  } satisfies BalancesSyncResult;
 }

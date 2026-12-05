@@ -1,9 +1,9 @@
 // Pure: the balance adjustments that bring each YNAB account to the bank's balance.
-import type { BalanceSnapshot } from "../shared/sync-result.ts";
+import type { BalancesSyncResult } from "../shared/sync-result.ts";
 import type { MatchedAccount } from "./accounts.ts";
 import type { Payee, SaveTransaction } from "./api.ts";
 
-type BalanceAccount = BalanceSnapshot["accounts"][number];
+type BalanceAccount = BalancesSyncResult["accounts"][number];
 
 // Each adjustment is the bank balance minus the live YNAB balance, so a rerun after a
 // failed write posts only what is still missing.

@@ -104,7 +104,7 @@ function headingFor(state: Status | undefined, opening: boolean) {
 function UpdateModePage() {
   const [bank, select] = useState<BankId | undefined>(selectedBank);
   const [states, setStates] = useState<Partial<Record<BankId, Status>>>({});
-  const [purchase, setPurchase] = useState<PendingTransactionStatus>();
+  const [pendingStatus, setPendingStatus] = useState<PendingTransactionStatus>();
   const [online, setOnline] = useState(false);
   const [value, setValue] = useState("");
   const [pending, setPending] = useState<{
@@ -129,14 +129,14 @@ function UpdateModePage() {
       link.onmessage = (event) => {
         if (stopped || ws.current !== link) return;
         // The update mode server sends each bank's status plus the purchase-mail status.
-        const snapshot: Partial<Record<BankId, Status>> & {
+        const message: Partial<Record<BankId, Status>> & {
           purchase?: PendingTransactionStatus;
         } = JSON.parse(event.data);
-        setPurchase(snapshot.purchase);
-        setStates(snapshot);
+        setPendingStatus(message.purchase);
+        setStates(message);
         setOnline(true);
         setPending((p) =>
-          p && snapshot[p.bank]?.revision === p.revision ? p : undefined,
+          p && message[p.bank]?.revision === p.revision ? p : undefined,
         );
       };
       link.onclose = () => {
@@ -271,7 +271,7 @@ function UpdateModePage() {
               {!bank ? (
                 <>
                   <ConnectionList rows={rows} compact={compact} />
-                  <PendingTransactionIssues status={purchase} />
+                  <PendingTransactionIssues status={pendingStatus} />
                 </>
               ) : (
                 <>

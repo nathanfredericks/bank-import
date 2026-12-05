@@ -7,14 +7,14 @@ import {
   postedWindow,
   type PostedWindow,
 } from "../../shared/dates.ts";
-import type { PostedSnapshot } from "../../shared/sync-result.ts";
+import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { hashedImportId, parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
 import {
   checkStatus,
   ConnectionError,
   incomplete,
-  ownerActionRequired,
+  actionRequiredAtBank,
   unexpectedPage,
 } from "../connection-errors.ts";
 import { milliunits } from "../money.ts";
@@ -205,7 +205,7 @@ export class Amex extends BrowserBank {
     }
     try {
       const found = await Promise.race(waits);
-      if (found === "question") ownerActionRequired("amex");
+      if (found === "question") actionRequiredAtBank("amex");
       // Only the Canadian login page signs in.
       if (
         found === "login" &&
@@ -224,7 +224,7 @@ export class Amex extends BrowserBank {
     const signal = this.signal;
     this.stage("username");
     if (await visible(page.getByRole("dialog")).count()) {
-      ownerActionRequired("amex");
+      actionRequiredAtBank("amex");
     }
     const form = loginForm(page);
     const { username, password } = this.credentials();
@@ -256,7 +256,7 @@ export class Amex extends BrowserBank {
       };
       if (option.deliveryMethod === "EMAIL") email = radio;
     }
-    if (!email) ownerActionRequired("amex");
+    if (!email) actionRequiredAtBank("amex");
     await this.chooseMfaMethod(["Email"]);
     await email.check({ signal });
     this.stage("delivery");
@@ -290,7 +290,7 @@ export class Amex extends BrowserBank {
       (await deviceName.count()) !== 1 ||
       (await trust.isChecked())
     ) {
-      ownerActionRequired("amex");
+      actionRequiredAtBank("amex");
     }
     await form
       .getByRole("button", { name: "Continue", exact: true })
@@ -308,7 +308,7 @@ export class Amex extends BrowserBank {
       const pages = await this.readActivity(match.account);
       accounts.push(cardActivity(match, pages, this.window));
     }
-    return { kind: "posted", accounts } satisfies PostedSnapshot;
+    return { kind: "posted", accounts } satisfies TransactionsSyncResult;
   }
 
   // Opens the card's posted activity, page by page, until every row Amex counted is read.
@@ -449,7 +449,7 @@ export function checkLoginCode(errorCode: string) {
       "American Express declined the current User ID or password.",
     );
   }
-  if (errorCode === "LGON005") ownerActionRequired("amex");
+  if (errorCode === "LGON005") actionRequiredAtBank("amex");
   throw new ConnectionError(
     "unavailable",
     `American Express sign-in failed with ${errorCode}.`,

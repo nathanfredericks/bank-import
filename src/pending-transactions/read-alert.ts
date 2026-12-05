@@ -1,7 +1,7 @@
 // Reads one purchase alert email: verify the sender, pick the account, ask the model for amount and merchant, check the answer.
 import { simpleParser, type ParsedMail } from "mailparser";
 import { z } from "zod";
-import { askModel, BadModelAnswer, type Model } from "../shared/ai.ts";
+import { askModel, BadModelAnswer, ModelRequestFailed, type Model } from "../shared/ai.ts";
 import { halifaxDate, halifaxWindow } from "../shared/dates.ts";
 import type { PendingTransaction } from "../shared/sync-result.ts";
 import type { Config } from "./config.ts";
@@ -164,12 +164,11 @@ const answerSchema = z.object({
 });
 type Answer = z.infer<typeof answerSchema>;
 
-// askModel reports HTTP failures as "... HTTP <status>"; any other plain error is a network failure or timeout.
+// A 429 or 5xx reply is worth retrying, as is any other plain error (a network failure or timeout).
 function worthRetrying(error: unknown) {
-  if (error instanceof BadModelAnswer || !(error instanceof Error)) return false;
-  const status = /HTTP (\d{3})$/.exec(error.message)?.[1];
-  if (!status) return true;
-  return status === "429" || status.startsWith("5");
+  if (error instanceof ModelRequestFailed)
+    return error.status === 429 || error.status >= 500;
+  return error instanceof Error && !(error instanceof BadModelAnswer);
 }
 
 // True when `number` appears in the text on its own, not as part of a longer number.

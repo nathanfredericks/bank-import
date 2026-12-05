@@ -14,14 +14,14 @@ import {
   summaryProducts,
   transactions,
 } from "../../src/banks/bmo/BMO.ts";
-import { buildSnapshot } from "../../src/banks/eq-bank/EQBank.ts";
+import { buildSyncResult as buildEqBank } from "../../src/banks/eq-bank/EQBank.ts";
 import {
   accountList,
   cardPage,
   personalResponse,
 } from "../../src/banks/eq-bank/schemas.ts";
 import {
-  balanceSnapshot as nbdbBalances,
+  buildSyncResult as nbdbBalances,
   portfolioAccounts,
 } from "../../src/banks/nbdb/NBDB.ts";
 import { ConnectionError } from "../../src/banks/connection-errors.ts";
@@ -29,14 +29,14 @@ import { matchAccounts, parse } from "../../src/banks/Bank.ts";
 import { parseLosslessJson } from "../../src/banks/money.ts";
 import {
   accountNumberIn,
-  postedSnapshot as rogersSnapshot,
+  buildSyncResult as buildRogersBank,
 } from "../../src/banks/rogers-bank/RogersBank.ts";
 import {
   accountsIn as tangerineAccounts,
-  postedSnapshot as tangerineSnapshot,
+  buildSyncResult as buildTangerine,
 } from "../../src/banks/tangerine/Tangerine.ts";
 import { activityPage as tangerineActivityPage } from "../../src/banks/tangerine/schemas.ts";
-import type { ReaderFlow } from "../../src/sync/attempt.ts";
+import type { BankFlow } from "../../src/sync/attempt.ts";
 import { installFakeFetch } from "./fake-fetch.ts";
 
 const fixtureRoot = new URL("../fixtures/", import.meta.url);
@@ -104,7 +104,7 @@ export function rogersBankSyncResult(input: {
     [input.accountId],
   );
   const activity = parseLosslessJson(input.activity, ["value"]);
-  return asSent(rogersSnapshot(account!.id, activity));
+  return asSent(buildRogersBank(account!.id, activity));
 }
 
 export function eqBankSyncResult(input: {
@@ -128,7 +128,7 @@ export function eqBankSyncResult(input: {
     parse(cardPage, JSON.parse(text)),
   );
   return asSent(
-    buildSnapshot({
+    buildEqBank({
       startDate: input.startDate,
       endDate: input.endDate,
       personal: {
@@ -168,7 +168,7 @@ export function tangerineSyncResult(input: {
   const [first, ...rest] = pages;
   if (!first) throw new Error("Tangerine needs at least one activity page");
   return asSent(
-    tangerineSnapshot(accounts, [first, ...rest], {
+    buildTangerine(accounts, [first, ...rest], {
       start: input.start,
       end: input.end,
     }),
@@ -200,7 +200,7 @@ export function amexSyncResult(input: {
 const questradeLogin = "https://login.questrade.com/oauth2/token";
 let questradeSetup: { accountMap: string; tokenFile: string } | undefined;
 
-export function silentFlow(): ReaderFlow {
+export function silentFlow(): BankFlow {
   return {
     signal: new AbortController().signal,
     progress() {},

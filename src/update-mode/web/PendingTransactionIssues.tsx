@@ -16,9 +16,9 @@ const names = {
   "rogers-bank": "Rogers Bank",
   unknown: "Purchase email",
 } as const;
-type PurchaseIssue = { bank: keyof typeof names };
+type PendingTransactionIssue = { bank: keyof typeof names };
 export interface PendingTransactionStatus {
-  issues: readonly PurchaseIssue[];
+  issues: readonly PendingTransactionIssue[];
 }
 
 function Explanation() {

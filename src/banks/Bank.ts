@@ -3,36 +3,32 @@ import { createHash } from "node:crypto";
 import { v5 } from "uuid";
 import type { z } from "zod";
 import { bankLabels, type BankId } from "../shared/banks.ts";
-import type { ReaderFlow } from "../sync/attempt.ts";
-import type { Snapshot } from "../ynab/plan.ts";
+import type { BankFlow } from "../sync/attempt.ts";
+import type { SyncResult } from "../shared/sync-result.ts";
 import { ConnectionError, incomplete } from "./connection-errors.ts";
-
-// TEMPORARY: still thrown by banks not yet ported and by ynab/plan.ts.
-// New code calls incomplete() instead. Delete once nothing imports it.
-export class BankReadError extends Error {}
 
 export type MatchMode = "exact" | "subset";
 
 // A bank's class, as all-banks.ts hands it to the sync service.
 export type BankClass = new (
-  flow: ReaderFlow,
+  flow: BankFlow,
   expectedAccounts: readonly string[],
 ) => Bank;
 
 export abstract class Bank {
   protected abstract readonly bank: BankId;
-  protected readonly flow: ReaderFlow;
+  protected readonly flow: BankFlow;
   protected readonly expectedAccounts: readonly string[];
   // True once connected() has been called: the bank accepted the login.
   protected isConnected = false;
 
-  constructor(flow: ReaderFlow, expectedAccounts: readonly string[]) {
+  constructor(flow: BankFlow, expectedAccounts: readonly string[]) {
     this.flow = flow;
     this.expectedAccounts = expectedAccounts;
   }
 
   // Logs in, reads every expected account, and returns the sync result for YNAB import.
-  abstract sync(): Promise<Snapshot>;
+  abstract sync(): Promise<SyncResult>;
 
   // Aborts when the sync is canceled or times out.
   protected get signal(): AbortSignal {

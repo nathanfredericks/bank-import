@@ -42,7 +42,7 @@ export function incomplete(detail?: string): never {
   );
 }
 
-export function ownerActionRequired(bank: BankId): never {
+export function actionRequiredAtBank(bank: BankId): never {
   throw new ConnectionError(
     "blocked",
     bankLabels[bank] +

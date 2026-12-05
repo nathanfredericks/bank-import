@@ -6,8 +6,8 @@ import { accountId, matchAccounts } from "../../src/banks/Bank.ts";
 import { BrowserBank } from "../../src/banks/BrowserBank.ts";
 import { ConnectionError } from "../../src/banks/connection-errors.ts";
 import { parseLosslessJson } from "../../src/banks/money.ts";
-import type { ReaderFlow } from "../../src/sync/attempt.ts";
-import type { Snapshot } from "../../src/ynab/plan.ts";
+import type { BankFlow } from "../../src/sync/attempt.ts";
+import type { SyncResult } from "../../src/shared/sync-result.ts";
 
 function isIncomplete(error: unknown) {
   return error instanceof ConnectionError && error.reason === "incomplete";
@@ -113,7 +113,7 @@ class FakePage {
   }
 }
 
-function silentFlow(): ReaderFlow {
+function silentFlow(): BankFlow {
   return {
     signal: new AbortController().signal,
     progress() {},
@@ -139,7 +139,7 @@ class ScreenTestBank extends BrowserBank {
   protected login(): Promise<Response> {
     throw new Error("Not used in this test");
   }
-  protected readAccounts(): Promise<Snapshot> {
+  protected readAccounts(): Promise<SyncResult> {
     throw new Error("Not used in this test");
   }
   screen(

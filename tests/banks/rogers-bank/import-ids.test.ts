@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { accountId } from "../../../src/banks/Bank.ts";
-import { postedSnapshot } from "../../../src/banks/rogers-bank/RogersBank.ts";
+import { buildSyncResult } from "../../../src/banks/rogers-bank/RogersBank.ts";
 
 // Expected values were produced by the pre-rewrite importer; changing any of them
 // changes the import IDs YNAB already holds.
 
 test("Rogers numbers repeated amount and date pairs in the order read", () => {
   const rogersAccount = accountId("1111222233334444");
-  const snapshot = postedSnapshot(
+  const result = buildSyncResult(
     rogersAccount,
     {
       activitySummary: {
@@ -44,7 +44,7 @@ test("Rogers numbers repeated amount and date pairs in the order read", () => {
     },
   );
   assert.deepEqual(
-    snapshot.accounts[0]!.transactions.map((row) => row.importId),
+    result.accounts[0]!.transactions.map((row) => row.importId),
     [
       "YNAB:-12340:2026-10-01:1",
       "YNAB:-12340:2026-10-01:2",

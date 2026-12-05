@@ -1,4 +1,4 @@
-// Black-box tests for the YNAB writer service: real process, real unix sockets, fake YNAB over fetch.
+// Black-box tests for the YNAB service: real process, real unix sockets, fake YNAB over fetch.
 // They check only what other services and YNAB can see, so they hold across the refactor.
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -36,14 +36,14 @@ const accountMap = {
 // What a bank's sync sends to /snapshot, and what the mail service sends to /pending.
 // These two shapes are the only request formats the tests know.
 // The body is the sync result itself; the socket says which bank sent it.
-function snapshotBody(_bank: string, syncResult: unknown) {
+function syncResultBody(_bank: string, syncResult: unknown) {
   return JSON.stringify(syncResult);
 }
 // The merchant as written in the alert travels as `merchant`.
 function pendingBody({ descriptor, ...pending }: Record<string, unknown>) {
   return JSON.stringify(descriptor === undefined ? pending : { ...pending, merchant: descriptor });
 }
-// How the writer says "checked, but YNAB writes are off": 200 {"preview": true}.
+// How the YNAB service says "checked, but YNAB writes are off": 200 {"preview": true}.
 function isPreview(reply: Reply) {
   return reply.status === 200 && JSON.parse(reply.body).preview === true;
 }
@@ -143,11 +143,11 @@ const standardAccounts = [
   },
 ];
 
-async function startWriter(t: TestContext, writeEnabled: boolean, routes: FakeRoute[]) {
+async function startYnabService(t: TestContext, writeEnabled: boolean, routes: FakeRoute[]) {
   const dir = shortTempDir(t);
   const runDir = join(dir, "run");
   const fetchEnv = scenarioEnv(dir, { routes });
-  const writer = startService(t, service, {
+  const ynabService = startService(t, service, {
     ...fetchEnv,
     BANK_IMPORT_RUN_DIR: runDir,
     YNAB_WRITE_ENABLED: String(writeEnabled),
@@ -158,11 +158,11 @@ async function startWriter(t: TestContext, writeEnabled: boolean, routes: FakeRo
   });
   const sockets = ["bmo", "rogers-bank", "eq-bank", "nbdb", "questrade", "tangerine", "amex", "purchase"];
   const socketOf = (source: string) => join(runDir, "writer-" + source, "service.sock");
-  await waitForFiles(writer, sockets.map(socketOf));
+  await waitForFiles(ynabService, sockets.map(socketOf));
   let seen = 0;
   return {
     socketOf,
-    /** Requests the writer made to fake YNAB since the last call. */
+    /** Requests the YNAB service made to fake YNAB since the last call. */
     newRequests() {
       const all = readFetchLog(fetchEnv.FAKE_FETCH_LOG);
       const fresh = all.slice(seen);
@@ -174,7 +174,7 @@ async function startWriter(t: TestContext, writeEnabled: boolean, routes: FakeRo
 }
 
 type Sent = Record<string, unknown>;
-/** Every transaction the writer asked YNAB to create, whether sent one at a time or in bulk. */
+/** Every transaction the YNAB service asked YNAB to create, whether sent one at a time or in bulk. */
 function created(requests: RecordedRequest[]): Sent[] {
   return requests
     .filter((request) => request.method === "POST")
@@ -190,16 +190,16 @@ const importFields = ["account_id", "date", "amount", "import_id", "cleared", "a
 const ok = (reply: Reply) => reply.status >= 200 && reply.status < 300;
 
 test("writes enabled", async (t) => {
-  const writer = await startWriter(t, true, ynabRoutes(standardAccounts));
+  const ynabService = await startYnabService(t, true, ynabRoutes(standardAccounts));
 
   await t.test("each bank's /snapshot imports only that bank's new transactions", async () => {
-    const reply = await socketRequest(writer.socketOf("bmo"), {
+    const reply = await socketRequest(ynabService.socketOf("bmo"), {
       path: "/snapshot",
-      body: snapshotBody("bmo", bmoSync),
+      body: syncResultBody("bmo", bmoSync),
     });
     assert.ok(ok(reply), "status " + reply.status);
     assert.equal(isPreview(reply), false);
-    const requests = writer.newRequests();
+    const requests = ynabService.newRequests();
     assert.ok(requests.every((request) => request.headers.authorization === "Bearer fixture-ynab-token"));
     // The excluded card is skipped and the import already in YNAB (even deleted) is not resent.
     assert.deepEqual(
@@ -210,48 +210,48 @@ test("writes enabled", async (t) => {
       ],
     );
 
-    const rogers = await socketRequest(writer.socketOf("rogers-bank"), {
+    const rogers = await socketRequest(ynabService.socketOf("rogers-bank"), {
       path: "/snapshot",
-      body: snapshotBody("rogers-bank", rogersSync),
+      body: syncResultBody("rogers-bank", rogersSync),
     });
     assert.ok(ok(rogers), "status " + rogers.status);
     assert.deepEqual(
-      created(writer.newRequests()).map((tx) => pick(tx, importFields)),
+      created(ynabService.newRequests()).map((tx) => pick(tx, importFields)),
       [{ account_id: "ynab-rogers", date: "2026-11-24", amount: -61100, import_id: "YNAB:-61100:2026-11-24:1", cleared: "cleared", approved: false }],
     );
   });
 
   await t.test("a sync result on another bank's socket is refused before anything is written", async () => {
-    const reply = await socketRequest(writer.socketOf("rogers-bank"), {
+    const reply = await socketRequest(ynabService.socketOf("rogers-bank"), {
       path: "/snapshot",
-      body: snapshotBody("bmo", bmoSync),
+      body: syncResultBody("bmo", bmoSync),
     });
     assert.equal(reply.status, 422);
-    assert.deepEqual(created(writer.newRequests()), []);
+    assert.deepEqual(created(ynabService.newRequests()), []);
   });
 
   await t.test("a bank without an account map is refused", async () => {
-    const reply = await socketRequest(writer.socketOf("eq-bank"), {
+    const reply = await socketRequest(ynabService.socketOf("eq-bank"), {
       path: "/snapshot",
-      body: snapshotBody("eq-bank", { kind: "posted", accounts: [] }),
+      body: syncResultBody("eq-bank", { kind: "posted", accounts: [] }),
     });
     assert.equal(reply.status, 422);
-    assert.deepEqual(writer.newRequests(), []);
+    assert.deepEqual(ynabService.newRequests(), []);
   });
 
   await t.test("a body that is not a sync result is refused", async () => {
-    const reply = await socketRequest(writer.socketOf("bmo"), { path: "/snapshot", body: "{" });
+    const reply = await socketRequest(ynabService.socketOf("bmo"), { path: "/snapshot", body: "{" });
     assert.equal(reply.status, 422);
-    const shapeless = await socketRequest(writer.socketOf("bmo"), {
+    const shapeless = await socketRequest(ynabService.socketOf("bmo"), {
       path: "/snapshot",
-      body: snapshotBody("bmo", { kind: "posted" }),
+      body: syncResultBody("bmo", { kind: "posted" }),
     });
     assert.equal(shapeless.status, 422);
-    assert.deepEqual(created(writer.newRequests()), []);
+    assert.deepEqual(created(ynabService.newRequests()), []);
   });
 
   await t.test("a pending transaction is created uncleared, unapproved and without an import ID", async () => {
-    const reply = await socketRequest(writer.socketOf("purchase"), {
+    const reply = await socketRequest(ynabService.socketOf("purchase"), {
       path: "/pending",
       body: pendingBody({
         messageId: "<alert-1@bmo.example>",
@@ -263,7 +263,7 @@ test("writes enabled", async (t) => {
       }),
     });
     assert.ok(ok(reply), "status " + reply.status);
-    const [transaction, ...others] = created(writer.newRequests());
+    const [transaction, ...others] = created(ynabService.newRequests());
     assert.deepEqual(others, []);
     assert.ok(transaction);
     assert.deepEqual(pick(transaction, importFields), {
@@ -277,41 +277,41 @@ test("writes enabled", async (t) => {
 
   await t.test("unknown routes get 404", async () => {
     const replies = await Promise.all([
-      socketRequest(writer.socketOf("bmo"), { method: "GET", path: "/snapshot" }),
-      socketRequest(writer.socketOf("bmo"), { path: "/pending", body: "{}" }),
-      socketRequest(writer.socketOf("bmo"), { path: "/other", body: "{}" }),
-      socketRequest(writer.socketOf("purchase"), { path: "/snapshot", body: "{}" }),
+      socketRequest(ynabService.socketOf("bmo"), { method: "GET", path: "/snapshot" }),
+      socketRequest(ynabService.socketOf("bmo"), { path: "/pending", body: "{}" }),
+      socketRequest(ynabService.socketOf("bmo"), { path: "/other", body: "{}" }),
+      socketRequest(ynabService.socketOf("purchase"), { path: "/snapshot", body: "{}" }),
     ]);
     assert.deepEqual(replies.map((reply) => reply.status), [404, 404, 404, 404]);
-    assert.deepEqual(writer.newRequests(), []);
+    assert.deepEqual(ynabService.newRequests(), []);
   });
 });
 
 test("writes disabled", async (t) => {
-  const writer = await startWriter(t, false, ynabRoutes(standardAccounts));
+  const ynabService = await startYnabService(t, false, ynabRoutes(standardAccounts));
 
   await t.test("/snapshot checks the sync result against YNAB and replies preview without writing", async () => {
-    const reply = await socketRequest(writer.socketOf("bmo"), {
+    const reply = await socketRequest(ynabService.socketOf("bmo"), {
       path: "/snapshot",
-      body: snapshotBody("bmo", bmoSync),
+      body: syncResultBody("bmo", bmoSync),
     });
     assert.ok(ok(reply), "status " + reply.status);
     assert.equal(isPreview(reply), true);
-    const requests = writer.newRequests();
+    const requests = ynabService.newRequests();
     assert.ok(requests.length > 0);
     assert.ok(requests.every((request) => request.method === "GET"));
   });
 
   await t.test("a preview still refuses a sync result that doesn't match the account map", async () => {
-    const reply = await socketRequest(writer.socketOf("rogers-bank"), {
+    const reply = await socketRequest(ynabService.socketOf("rogers-bank"), {
       path: "/snapshot",
-      body: snapshotBody("bmo", bmoSync),
+      body: syncResultBody("bmo", bmoSync),
     });
     assert.equal(reply.status, 422);
   });
 
   await t.test("/pending is refused with 422", async () => {
-    const reply = await socketRequest(writer.socketOf("purchase"), {
+    const reply = await socketRequest(ynabService.socketOf("purchase"), {
       path: "/pending",
       body: pendingBody({
         messageId: "<alert-2@bmo.example>",
@@ -322,7 +322,7 @@ test("writes disabled", async (t) => {
       }),
     });
     assert.equal(reply.status, 422);
-    assert.deepEqual(created(writer.newRequests()), []);
+    assert.deepEqual(created(ynabService.newRequests()), []);
   });
 });
 
@@ -332,16 +332,16 @@ test("requests on one socket run one after another, so a retry doesn't post the 
     { delayMs: 400, json: { data: { accounts: [ynabAccount("ynab-tfsa", 500)], server_knowledge: 1 } } },
     { json: { data: { accounts: [ynabAccount("ynab-tfsa", 750)], server_knowledge: 2 } } },
   ];
-  const writer = await startWriter(t, true, ynabRoutes(slowThenAdjusted));
-  const balances = snapshotBody("questrade", {
+  const ynabService = await startYnabService(t, true, ynabRoutes(slowThenAdjusted));
+  const balances = syncResultBody("questrade", {
     kind: "balances",
     accounts: [{ id: questradeTfsa, balanceMilliunits: 750 }],
   });
-  const send = () => socketRequest(writer.socketOf("questrade"), { path: "/snapshot", body: balances });
+  const send = () => socketRequest(ynabService.socketOf("questrade"), { path: "/snapshot", body: balances });
   const replies = await Promise.all([send(), send()]);
   assert.ok(replies.every(ok), replies.map((reply) => reply.status).join(","));
 
-  const requests = writer.allRequests();
+  const requests = ynabService.allRequests();
   const accountReads = requests.flatMap((request, index) =>
     request.method === "GET" && request.url === ynab + "/accounts" ? [index] : [],
   );

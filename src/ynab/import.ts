@@ -1,7 +1,7 @@
 // Previews or imports a sync result into YNAB, and creates pending transactions.
 import type { BankId } from "../shared/banks.ts";
 import { halifaxDate } from "../shared/dates.ts";
-import type { PendingTransaction, Snapshot } from "../shared/sync-result.ts";
+import type { PendingTransaction, SyncResult } from "../shared/sync-result.ts";
 import { matchAccounts } from "./accounts.ts";
 import { YnabApi, type SaveTransaction } from "./api.ts";
 import type { Config } from "./config.ts";
@@ -10,14 +10,14 @@ import { matchPayees, payeeCandidates } from "./payee-matching.ts";
 import { balanceAdjustments } from "./reconcile.ts";
 
 // Only reads YNAB: no model calls and no writes. Logs how many transactions an import would create.
-export async function previewImport(config: Config, bank: BankId, result: Snapshot) {
+export async function previewImport(config: Config, bank: BankId, result: SyncResult) {
   const { transactions } = await planImport(config, bank, result);
   console.info(JSON.stringify({ bank, mode: "preview", proposed: transactions.length }));
   return transactions.length;
 }
 
 // Creates the new transactions, or the balance adjustments, in one request.
-export async function importSyncResult(config: Config, bank: BankId, result: Snapshot) {
+export async function importSyncResult(config: Config, bank: BankId, result: SyncResult) {
   const { api, transactions } = await planImport(config, bank, result);
   if (transactions.length === 0) return;
   if (result.kind === "balances") {
@@ -58,7 +58,7 @@ export async function createPendingTransaction(config: Config, pending: PendingT
   return payeeName;
 }
 
-async function planImport(config: Config, bank: BankId, result: Snapshot) {
+async function planImport(config: Config, bank: BankId, result: SyncResult) {
   const settings = config.banks[bank];
   if (!settings) throw new Error("No YNAB account map for " + bank);
   const api = new YnabApi(config.budgetId, config.token);

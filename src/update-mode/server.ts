@@ -11,8 +11,8 @@ import { required } from "../shared/env.ts";
 import { bankIds, type BankId } from "../shared/banks.ts";
 import type { Command, Status } from "../shared/connection-status.ts";
 import {
-  PURCHASE_STATUS_DIR,
-  PURCHASE_STATUS_FILE,
+  PENDING_STATUS_DIR,
+  PENDING_STATUS_FILE,
   socket,
 } from "../shared/sockets.ts";
 import { readJson } from "../shared/state.ts";
@@ -65,7 +65,7 @@ let stopping = false;
 
 function readPendingStatus() {
   return readJson(
-    join(PURCHASE_STATUS_DIR, PURCHASE_STATUS_FILE),
+    join(PENDING_STATUS_DIR, PENDING_STATUS_FILE),
     pendingStatusSchema,
   );
 }
@@ -126,8 +126,8 @@ function commandReceived(ws: WebSocket, raw: RawData) {
   }
 }
 
-const pendingStatusWatch = watch(PURCHASE_STATUS_DIR, (_event, file) => {
-  if (file !== PURCHASE_STATUS_FILE) return;
+const pendingStatusWatch = watch(PENDING_STATUS_DIR, (_event, file) => {
+  if (file !== PENDING_STATUS_FILE) return;
   try {
     pendingStatus = readPendingStatus();
     sendToViewers();

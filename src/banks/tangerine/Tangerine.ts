@@ -6,14 +6,14 @@ import {
   postedWindow,
   type PostedWindow,
 } from "../../shared/dates.ts";
-import type { PostedSnapshot } from "../../shared/sync-result.ts";
+import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { hashedImportId, parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
 import {
   checkStatus,
   ConnectionError,
   incomplete,
-  ownerActionRequired,
+  actionRequiredAtBank,
 } from "../connection-errors.ts";
 import { milliunits } from "../money.ts";
 import { accountSummary, activityPage, signInFailure } from "./schemas.ts";
@@ -135,7 +135,7 @@ export class Tangerine extends BrowserBank {
       restoreWait,
     });
     if (typeof found === "string" && !allowed.includes(found)) {
-      ownerActionRequired("tangerine");
+      actionRequiredAtBank("tangerine");
     }
     return found;
   }
@@ -144,7 +144,7 @@ export class Tangerine extends BrowserBank {
     const page = this.page;
     const { username, password } = this.credentials();
     if (await visible(page.locator("#login-user-id-saved-ids")).count()) {
-      ownerActionRequired("tangerine");
+      actionRequiredAtBank("tangerine");
     }
 
     this.stage("username");
@@ -201,7 +201,7 @@ export class Tangerine extends BrowserBank {
       page.locator('tngx-login-otp input[type="checkbox"]'),
     );
     if ((await remember.count()) !== 1 || (await remember.isChecked())) {
-      ownerActionRequired("tangerine");
+      actionRequiredAtBank("tangerine");
     }
     const code = await this.askMfaCode("Text message", 6);
     await visible(page.locator("tngx-login-otp #login-otp-input")).fill(code, {
@@ -224,7 +224,7 @@ export class Tangerine extends BrowserBank {
     const pages = await this.readActivityPages(
       accounts.map(({ account }) => account.number),
     );
-    return postedSnapshot(accounts, pages, this.window);
+    return buildSyncResult(accounts, pages, this.window);
   }
 
   private async readActivityPages(numbers: string[]) {
@@ -399,7 +399,7 @@ export function accountsIn(summary: unknown) {
 }
 
 // All activity pages, as the sync result for the matched accounts.
-export function postedSnapshot(
+export function buildSyncResult(
   accounts: { id: string; account: Account }[],
   pages: [ActivityPage, ...ActivityPage[]],
   { start, end }: PostedWindow,
@@ -456,7 +456,7 @@ export function postedSnapshot(
           };
         }),
     })),
-  } satisfies PostedSnapshot;
+  } satisfies TransactionsSyncResult;
 }
 
 type Row = {

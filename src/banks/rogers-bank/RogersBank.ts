@@ -1,7 +1,7 @@
 // Rogers Bank: signs in on selfserve.rogersbank.com and reads the card's last 10 days of posted activity.
 import type { Page, Response, Route } from "playwright";
 import { halifaxWindow } from "../../shared/dates.ts";
-import type { PostedSnapshot } from "../../ynab/plan.ts";
+import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { occurrenceImportId, parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
 import {
@@ -34,8 +34,8 @@ export class RogersBank extends BrowserBank {
   protected override readonly authErrors = {
     ERR_401_RECAPTCHA_LOW_SCORE: browserCheckDeclined(),
     ERR_401_RECAPTCHA_VAL_ERROR: browserCheckDeclined(),
-    ERR_401_ACCOUNT_LOCKED: ownerActionNeeded(),
-    COORP_401_USER_ERROR: ownerActionNeeded(),
+    ERR_401_ACCOUNT_LOCKED: actionRequiredAtBank(),
+    COORP_401_USER_ERROR: actionRequiredAtBank(),
   };
 
   protected isTrusted(url: URL) {
@@ -178,7 +178,7 @@ export class RogersBank extends BrowserBank {
       await this.get(summary, new URL(base + "/transactions?" + query)),
       { lossless: ["value"] },
     );
-    return postedSnapshot(account!.id, activity);
+    return buildSyncResult(account!.id, activity);
   }
 }
 
@@ -232,7 +232,7 @@ function browserCheckDeclined() {
     "Rogers Bank declined the browser security check.",
   );
 }
-function ownerActionNeeded() {
+function actionRequiredAtBank() {
   return new ConnectionError(
     "blocked",
     "Rogers Bank requires owner action to sign in.",
@@ -267,7 +267,7 @@ export function accountNumberIn(detail: unknown) {
 }
 
 // Posted activity from a /transactions response, as the sync result for one card.
-export function postedSnapshot(id: string, activity: unknown) {
+export function buildSyncResult(id: string, activity: unknown) {
   const { activities, totalCount } = parse(
     activityResponse,
     activity,
@@ -295,5 +295,5 @@ export function postedSnapshot(id: string, activity: unknown) {
   return {
     kind: "posted",
     accounts: [{ id, transactions }],
-  } satisfies PostedSnapshot;
+  } satisfies TransactionsSyncResult;
 }
