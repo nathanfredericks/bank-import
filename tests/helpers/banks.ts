@@ -25,7 +25,10 @@ import {
   cardPage,
   personalResponse,
 } from "../../src/banks/eq-bank/schemas.ts";
-import { readAccounts as readNbdb } from "../../src/banks/nbdb/NBDB.ts";
+import {
+  balanceSnapshot as nbdbBalances,
+  portfolioAccounts,
+} from "../../src/banks/nbdb/NBDB.ts";
 import { decode } from "../../src/banks/reader-page.ts";
 import {
   unexpectedPage,
@@ -153,14 +156,9 @@ export function nbdbSyncResult(input: {
   accountIds: string[];
   portfolioSummary: string;
 }) {
-  try {
-    return asSent(readNbdb(JSON.parse(input.portfolioSummary), input.accountIds));
-  } catch {
-    throw new ConnectionError(
-      "incomplete",
-      "NBDB did not return all linked accounts and Canadian-dollar balances.",
-    );
-  }
+  const found = portfolioAccounts(parseLosslessJson(input.portfolioSummary, []));
+  const accounts = matchAccounts(found, (account) => account.acctNo, input.accountIds);
+  return asSent(nbdbBalances(accounts));
 }
 
 export function tangerineSyncResult(input: {
@@ -210,7 +208,7 @@ export function amexSyncResult(input: {
 const questradeLogin = "https://login.questrade.com/oauth2/token";
 let questradeSetup: { accountMap: string; tokenFile: string } | undefined;
 
-function silentFlow(): ReaderFlow {
+export function silentFlow(): ReaderFlow {
   return {
     signal: new AbortController().signal,
     progress() {},
@@ -261,8 +259,8 @@ export async function questradeSyncResult(input: {
     ],
   });
   try {
-    const { readLive } = await import("../../src/banks/questrade/live.ts");
-    return asSent(await readLive(input.accountIds, silentFlow()));
+    const { Questrade } = await import("../../src/banks/questrade/Questrade.ts");
+    return asSent(await new Questrade(silentFlow(), input.accountIds).sync());
   } finally {
     fake.restore();
   }

@@ -183,7 +183,8 @@ export abstract class BrowserBank extends Bank {
     return this.readAccounts(summary);
   }
 
-  private async openHome() {
+  // Opens the home page. NBDB overrides this to refresh a kept signed-in tab instead.
+  protected async openHome() {
     const response = await this.page.goto(this.home, {
       waitUntil: "domcontentloaded",
       signal: this.signal,

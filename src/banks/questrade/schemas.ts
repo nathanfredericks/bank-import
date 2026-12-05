@@ -1,3 +1,4 @@
+// The raw JSON Questrade's OAuth and REST APIs return, the saved token file, and QUESTRADE_ACCOUNT_MAP.
 import { z } from "zod";
 
 export const savedToken = z.object({ refreshToken: z.string().min(1) });
