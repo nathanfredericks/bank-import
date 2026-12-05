@@ -1,5 +1,4 @@
 {
-  "bank": "nbdb",
   "kind": "balances",
   "accounts": [
     { "id": "4bd32e32-d1f4-5e83-89bd-012952ce04f9", "balanceMilliunits": 2001 },
