@@ -1,49 +1,119 @@
 // Pushover notices when a connection needs update mode: a code during a scheduled sync, or a login problem.
 import { z } from "zod";
-import { bankLabels } from "../shared/banks.ts";
-import { bankSchema } from "../shared/connection-status-schemas.ts";
+import { bankIds, bankLabels, type BankId } from "../shared/banks.ts";
 import type { Status } from "../shared/connection-status.ts";
 import { notificationsEnabled, notify } from "../shared/notify.ts";
 import { readJson, writeJson } from "../shared/state.ts";
 
-const noticeSchema = z.object({
-  last: z.number(),
-  open: z.partialRecord(bankSchema, z.boolean()),
-});
+const DAY_MS = 86_400_000;
 
-export function connectionAlerts(noticePath: string, origin: string) {
-  const notices = readJson(noticePath, noticeSchema) ?? { last: 0, open: {} };
-  return async function notifyOwner(state: Status) {
+// connection-notices.json: when the last notice went out, and each open issue.
+// "pending" issues haven't been sent yet; they go out together with the next notice.
+// Files from before the queue store `true`, meaning the issue was notified.
+const noticeFileSchema = z.object({
+  last: z.number(),
+  open: z.partialRecord(
+    z.enum(bankIds),
+    z.enum(["notified", "pending"]).or(
+      z.literal(true).transform(() => "notified" as const),
+    ),
+  ),
+});
+type NoticeFile = z.infer<typeof noticeFileSchema>;
+
+type Issue = { title: string; message: string; urlTitle: string };
+
+// What the owner should be told about this status, if anything.
+function issueFor(state: Status): Issue | undefined {
+  const label = bankLabels[state.bank];
+  if (
+    state.source === "schedule" &&
+    (state.phase === "code" || state.phase === "choose")
+  ) {
+    return {
+      title: label + " needs verification",
+      message: "Verify your connection when you’re ready to import.",
+      urlTitle: "View connection",
+    };
+  }
+  if (
+    state.phase === "failed" &&
+    (state.problem === "credentials" || state.problem === "blocked")
+  ) {
+    return {
+      title: label + " imports are paused",
+      message: state.message,
+      urlTitle: "View issue",
+    };
+  }
+}
+
+// Sends at most one notice a day. Issues that open in between wait and go out together.
+export class ConnectionAlerts {
+  private readonly path: string;
+  private readonly origin: string;
+  private readonly notices: NoticeFile;
+  // The latest issue for each connection, so a waiting notice can say what is wrong.
+  private readonly issues: Partial<Record<BankId, Issue>> = {};
+
+  constructor(path: string, origin: string) {
+    this.path = path;
+    this.origin = origin;
+    this.notices = readJson(path, noticeFileSchema) ?? { last: 0, open: {} };
+  }
+
+  async statusChanged(state: Status) {
     if (!notificationsEnabled()) return;
-    if (state.phase === "done" && notices.open[state.bank]) {
-      delete notices.open[state.bank];
-      writeJson(noticePath, notices);
+    const { open } = this.notices;
+    if (state.phase === "done" && open[state.bank]) {
+      delete open[state.bank];
+      delete this.issues[state.bank];
+      this.save();
       return;
     }
-    const scheduledChallenge =
-      state.source === "schedule" &&
-      (state.phase === "code" || state.phase === "choose");
-    const actionableFailure =
-      state.phase === "failed" &&
-      (state.problem === "credentials" || state.problem === "blocked");
-    if ((!scheduledChallenge && !actionableFailure) || notices.open[state.bank]) {
-      return;
+    const issue = issueFor(state);
+    if (issue) this.issues[state.bank] = issue;
+    if (issue && !open[state.bank]) {
+      open[state.bank] = "pending";
+      this.save();
     }
-    notices.open[state.bank] = true;
-    const due = Date.now() - notices.last >= 86_400_000;
-    if (due) notices.last = Date.now();
-    writeJson(noticePath, notices);
-    if (!due) return;
-    const label = bankLabels[state.bank];
-    await notify({
-      title: scheduledChallenge
-        ? label + " needs verification"
-        : label + " imports are paused",
-      message: scheduledChallenge
-        ? "Verify your connection when you’re ready to import."
-        : state.message,
-      url: origin + "/#" + state.bank,
-      urlTitle: scheduledChallenge ? "View connection" : "View issue",
-    });
-  };
+    await this.sendPending();
+  }
+
+  // Sends every waiting issue in one notice, if a notice is due. Also called hourly.
+  async sendPending() {
+    if (!notificationsEnabled()) return;
+    const waiting = bankIds.filter(
+      (bank) => this.notices.open[bank] === "pending",
+    );
+    if (!waiting.length || Date.now() - this.notices.last < DAY_MS) return;
+    this.notices.last = Date.now();
+    for (const bank of waiting) this.notices.open[bank] = "notified";
+    this.save();
+    await notify(this.noticeFor(waiting));
+  }
+
+  private noticeFor(banks: BankId[]) {
+    const [only] = banks;
+    if (banks.length === 1 && only) {
+      const issue = this.issues[only] ?? {
+        title: bankLabels[only] + " needs attention",
+        message: "Check the connection.",
+        urlTitle: "View connection",
+      };
+      return { ...issue, url: this.origin + "/#" + only };
+    }
+    return {
+      title: banks.length + " connections need attention",
+      message: banks
+        .map((bank) => this.issues[bank]?.title ?? bankLabels[bank])
+        .join("\n"),
+      url: this.origin + "/",
+      urlTitle: "View connections",
+    };
+  }
+
+  private save() {
+    writeJson(this.path, this.notices);
+  }
 }

@@ -44,6 +44,9 @@ export type Command =
   | { type: "start" | "cancel"; attempt: string; revision: number }
   | { type: "submit"; attempt: string; revision: number; value: string };
 
+// A verification code the owner may submit; the page and the sync both check it.
+export const codePattern = /^[a-zA-Z0-9]{1,16}$/;
+
 export function initialStatus(bank: BankId): Status {
   return {
     bank,

@@ -1,22 +1,30 @@
 // Entry point for one bank's sync container: runs syncs, serves status over WebSocket, hands results to YNAB import.
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { z } from "zod";
-import { Attempt, type ReaderFlow } from "./attempt.ts";
+import {
+  Attempt,
+  CHECK_YNAB,
+  IMPORT_TIMEOUT_MS,
+  type SyncFlow,
+} from "./attempt.ts";
 import { loadBank } from "../banks/all-banks.ts";
 import { closeBrowser } from "../banks/browser.ts";
-import { required } from "../shared/env.ts";
 import { ConnectionError } from "../banks/connection-errors.ts";
+import { bankIds, isBankId } from "../shared/banks.ts";
 import {
-  bankSchema,
-  commandSchema,
-  statusSchema,
-} from "../shared/connection-status-schemas.ts";
-import { listenOnSocket, postLocal, socket } from "../shared/sockets.ts";
+  problems,
+  type Command,
+  type Status,
+} from "../shared/connection-status.ts";
+import { required } from "../shared/env.ts";
+import { listenOnSocket, postJson, socket } from "../shared/sockets.ts";
 import { readJson, writeJson } from "../shared/state.ts";
+import type { ImportReply } from "../shared/sync-result.ts";
 
-const bank = bankSchema.parse(required("BANK_ID"));
+const bank = required("BANK_ID");
+if (!isBankId(bank)) throw new Error("Unknown BANK_ID " + bank);
 const expectedAccountIds = z
   .array(z.uuid())
   .nonempty()
@@ -26,17 +34,55 @@ if (new Set(expectedAccountIds).size !== expectedAccountIds.length) {
 }
 // Load the bank now so a missing bank setting stops this container at startup, naming it.
 const BankClass = await loadBank(bank);
-const stateFile = join(required("STATE_DIR"), "status.json");
+const statusFile = join(required("STATE_DIR"), "status.json");
 const viewers = new WebSocketServer({ noServer: true, maxPayload: 2048 });
 
-async function run(flow: ReaderFlow) {
-  const snapshot = await new BankClass(flow, expectedAccountIds).sync();
-  flow.signal.throwIfAborted();
-  flow.progress("Checking the import with YNAB");
-  return postLocal(socket("writer-" + bank), "/snapshot", {
-    bank,
-    snapshot,
-  }).catch((error: unknown) => {
+// status.json as written by publish(); checked when read back after a restart.
+const sharedFields = {
+  bank: z.enum(bankIds),
+  attempt: z.string(),
+  revision: z.int().nonnegative(),
+  source: z.enum(["owner", "schedule"]).optional(),
+  message: z.string(),
+  connected: z.boolean(),
+  attention: z.boolean(),
+  preview: z.boolean().optional(),
+  problem: z.enum(problems).optional(),
+  retryAt: z.number().optional(),
+};
+const statusSchema = z.discriminatedUnion("phase", [
+  z.object({
+    ...sharedFields,
+    phase: z.literal("choose"),
+    options: z.array(z.string()),
+  }),
+  z.object({ ...sharedFields, phase: z.literal("code"), method: z.string() }),
+  z.object({
+    ...sharedFields,
+    phase: z.enum([
+      "idle",
+      "working",
+      "fetching",
+      "done",
+      "expired",
+      "failed",
+      "canceled",
+    ]),
+  }),
+]) satisfies z.ZodType<Status>;
+
+// One sync: read the bank, then hand the result to YNAB import and report whether it was a preview.
+async function sync(flow: SyncFlow) {
+  const result = await new BankClass(flow, expectedAccountIds).sync();
+  flow.importing();
+  try {
+    return await postJson<ImportReply>(
+      socket("writer-" + bank),
+      "/snapshot",
+      result,
+      { signal: flow.signal, timeoutMs: IMPORT_TIMEOUT_MS },
+    );
+  } catch (error) {
     console.error(
       JSON.stringify({
         event: "writer_handoff_failed",
@@ -44,63 +90,48 @@ async function run(flow: ReaderFlow) {
         error: error instanceof Error ? error.message : typeof error,
       }),
     );
-    throw new ConnectionError(
-      "incomplete",
-      "The bank connection worked. Check YNAB before trying this import again.",
-    );
-  });
+    throw new ConnectionError("incomplete", CHECK_YNAB);
+  }
 }
 
 function readSavedStatus() {
   try {
-    return readJson(stateFile, statusSchema);
+    return readJson(statusFile, statusSchema);
   } catch (error) {
-    console.error("Ignoring unreadable " + stateFile + ": " + String(error));
+    console.error("Ignoring unreadable " + statusFile + ": " + String(error));
+  }
+}
+
+// Saves each status and sends it to every open update mode connection.
+function publish(status: Status) {
+  writeJson(statusFile, status);
+  const data = JSON.stringify(status);
+  for (const viewer of viewers.clients) {
+    if (viewer.readyState === WebSocket.OPEN) viewer.send(data);
   }
 }
 
 const attempt = new Attempt({
   bank,
-  run: async (flow) => {
-    let closing: Promise<void> | undefined;
-    const closeOnAbort = () => {
-      closing = closeBrowser()?.catch(() => {});
-    };
-    flow.signal.addEventListener("abort", closeOnAbort, { once: true });
-    try {
-      return await run(flow);
-    } finally {
-      flow.signal.removeEventListener("abort", closeOnAbort);
-      await closing;
-    }
-  },
-  publish: (state) => {
-    writeJson(stateFile, state);
-    for (const viewer of viewers.clients) {
-      if (viewer.readyState === WebSocket.OPEN) {
-        viewer.send(JSON.stringify(state));
-      }
-    }
-  },
+  run: sync,
+  publish,
   saved: readSavedStatus(),
 });
+
+// The update mode server has already checked each command; only it can reach this socket.
+function receiveCommand(ws: WebSocket, raw: RawData) {
+  try {
+    attempt.command(JSON.parse(raw.toString()) as Command);
+    ws.send(JSON.stringify(attempt.state));
+  } catch {
+    ws.close(1011);
+  }
+}
 
 viewers.on("connection", (ws) => {
   ws.send(JSON.stringify(attempt.state));
   ws.on("error", () => ws.terminate());
-  ws.on("message", (raw) => {
-    try {
-      const parsed = commandSchema.safeParse(JSON.parse(raw.toString()));
-      if (!parsed.success) {
-        ws.close(1008);
-        return;
-      }
-      attempt.command(parsed.data);
-      ws.send(JSON.stringify(attempt.state));
-    } catch {
-      ws.close(1011);
-    }
-  });
+  ws.on("message", (raw) => receiveCommand(ws, raw));
 });
 
 const server = createServer((req, res) => {

@@ -26,11 +26,15 @@ import {
   noStartButtonBanks,
   type BankId,
 } from "../../shared/banks";
-import type { Command, Status } from "../../shared/connection-status";
-import { bankSites, Connections, Icon } from "./ConnectionList";
 import {
-  PurchaseStatus,
-  type PurchaseInspection,
+  codePattern,
+  type Command,
+  type Status,
+} from "../../shared/connection-status";
+import { bankSites, ConnectionList, Icon } from "./ConnectionList";
+import {
+  PendingTransactionIssues,
+  type PendingTransactionStatus,
 } from "./PendingTransactionIssues";
 
 function selectedBank() {
@@ -97,10 +101,10 @@ function headingFor(state: Status | undefined, opening: boolean) {
   return (state && phaseHeadings[state.phase]) ?? "Connecting";
 }
 
-function Live() {
+function UpdateModePage() {
   const [bank, select] = useState<BankId | undefined>(selectedBank);
   const [states, setStates] = useState<Partial<Record<BankId, Status>>>({});
-  const [purchase, setPurchase] = useState<PurchaseInspection>();
+  const [purchase, setPurchase] = useState<PendingTransactionStatus>();
   const [online, setOnline] = useState(false);
   const [value, setValue] = useState("");
   const [pending, setPending] = useState<{
@@ -126,7 +130,7 @@ function Live() {
         if (stopped || ws.current !== link) return;
         // The update mode server sends each bank's status plus the purchase-mail status.
         const snapshot: Partial<Record<BankId, Status>> & {
-          purchase?: PurchaseInspection;
+          purchase?: PendingTransactionStatus;
         } = JSON.parse(event.data);
         setPurchase(snapshot.purchase);
         setStates(snapshot);
@@ -266,8 +270,8 @@ function Live() {
             <Stack spacing={2.5}>
               {!bank ? (
                 <>
-                  <Connections rows={rows} compact={compact} />
-                  <PurchaseStatus status={purchase} />
+                  <ConnectionList rows={rows} compact={compact} />
+                  <PendingTransactionIssues status={purchase} />
                 </>
               ) : (
                 <>
@@ -336,7 +340,7 @@ function Live() {
                           spacing={2}
                           onSubmit={(e) => {
                             e.preventDefault();
-                            if (/^[a-zA-Z0-9]{1,16}$/.test(value.trim()))
+                            if (codePattern.test(value.trim()))
                               send(state, "submit", value.trim());
                           }}
                         >
@@ -350,7 +354,7 @@ function Live() {
                           />
                           <Button
                             disabled={
-                              sent || !/^[a-zA-Z0-9]{1,16}$/.test(value.trim())
+                              sent || !codePattern.test(value.trim())
                             }
                             variant="contained"
                             type="submit"
@@ -433,4 +437,4 @@ function Live() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<Live />);
+createRoot(document.getElementById("root")!).render(<UpdateModePage />);

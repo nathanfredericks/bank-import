@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { Attempt } from "../../src/sync/attempt.ts";
+import {
+  Attempt,
+  CHECK_YNAB,
+  IMPORT_TIMEOUT_MS,
+} from "../../src/sync/attempt.ts";
 import { ConnectionError } from "../../src/banks/connection-errors.ts";
 import type { Status } from "../../src/shared/connection-status.ts";
 
@@ -17,7 +21,7 @@ test("an owner start runs once and the submitted code is never published", async
       await flow.code("Email");
       flow.connected();
       fetches++;
-      return "preview";
+      return { preview: true };
     },
     publish: (status) => seen.push(status),
   });
@@ -175,4 +179,47 @@ test("an attempt interrupted by a restart is saved as failed and needs the owner
   });
   assert.equal(restarted.state.phase, "failed");
   assert.equal(restarted.state.attention, true);
+});
+
+test("a slow YNAB import ends done, not as the bank taking too long", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let aborted = true;
+  const attempt = new Attempt({
+    bank: "rogers-bank",
+    run: async (flow) => {
+      flow.connected();
+      flow.importing();
+      await new Promise((resolve) => setTimeout(resolve, 180_000));
+      aborted = flow.signal.aborted;
+      return { preview: false };
+    },
+    publish: () => {},
+  });
+  attempt.start("schedule");
+  t.mock.timers.tick(180_000);
+  await turn();
+  assert.equal(aborted, false);
+  assert.equal(attempt.state.phase, "done");
+  assert.equal(attempt.state.message, "Import complete");
+});
+
+test("a YNAB import that never answers fails as incomplete", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const attempt = new Attempt({
+    bank: "rogers-bank",
+    run: async (flow) => {
+      flow.connected();
+      flow.importing();
+      await new Promise((_, reject) =>
+        flow.signal.addEventListener("abort", () => reject(flow.signal.reason)),
+      );
+    },
+    publish: () => {},
+  });
+  attempt.start("schedule");
+  t.mock.timers.tick(IMPORT_TIMEOUT_MS);
+  await turn();
+  assert.equal(attempt.state.phase, "failed");
+  assert.equal(attempt.state.problem, "incomplete");
+  assert.equal(attempt.state.message, CHECK_YNAB);
 });
