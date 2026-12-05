@@ -452,6 +452,11 @@ export abstract class BrowserBank extends Bank {
       );
   }
 
+  // Fails the sync with `error` from a page event listener, the way the page guards do.
+  protected stopWith(error: unknown) {
+    this.stopper.abort(error);
+  }
+
   // The saved bank login from BANK_USERNAME and BANK_PASSWORD.
   protected credentials() {
     if (!username || !password) {

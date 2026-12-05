@@ -1,5 +1,5 @@
+// The raw data American Express returns, as Zod schemas: the dashboard's state, activity and sign-in replies.
 import { z } from "zod";
-import { milliunits } from "../money.ts";
 
 const key = z.string().min(1);
 
@@ -29,26 +29,16 @@ export const discovery = z.object({
   }),
 });
 
-const transactionAmount = z.object({
-  currency: z.literal("CAD"),
-  amount: z.string().transform((value) => milliunits(value, 2)),
+const row = z.object({
+  identifier: key,
+  chargeDate: z.iso.date(),
+  postDate: z.iso.date(),
+  displayDescription: z.string().min(1),
+  status: z.literal("posted"),
+  type: z.enum(["CREDIT", "DEBIT"]),
+  supplementaryDigits: z.literal("00"),
+  transactionAmount: z.object({ currency: z.literal("CAD"), amount: z.string() }),
 });
-
-const row = z
-  .object({
-    identifier: key,
-    chargeDate: z.iso.date(),
-    postDate: z.iso.date(),
-    displayDescription: z.string().min(1),
-    status: z.literal("posted"),
-    type: z.enum(["CREDIT", "DEBIT"]),
-    supplementaryDigits: z.literal("00"),
-    transactionAmount,
-  })
-  // Credits are negative amounts and debits are positive ones.
-  .refine(({ type, transactionAmount: { amount } }) =>
-    type === "CREDIT" ? amount <= 0 : amount >= 0,
-  );
 
 export const activityPage = z.object({
   member: z.object({
@@ -64,3 +54,9 @@ export const activityPage = z.object({
     data: z.array(z.object({ transactions: z.array(row) })),
   }),
 });
+
+// The sign-in reply: statusCode 0 on success, otherwise an LGON error code.
+export const loginResult = z.union([
+  z.object({ statusCode: z.literal(0) }),
+  z.object({ errorCode: z.string() }),
+]);

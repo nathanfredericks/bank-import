@@ -1,29 +1,487 @@
+// American Express: signs in on the Canadian site and reads each card's posted activity since AMEX_START_DATE.
+import type { Locator, Page, Request, Response } from "playwright";
 import transit from "transit-js";
-import { z } from "zod";
-import { accountId, BankReadError, hashedImportId } from "../Bank.ts";
-import { activityPage, discovery, type card } from "./schemas.ts";
+import type { z } from "zod";
+import {
+  dateSetting,
+  postedWindow,
+  type PostedWindow,
+} from "../../shared/dates.ts";
+import type { PostedSnapshot } from "../../shared/sync-result.ts";
+import { hashedImportId, parse } from "../Bank.ts";
+import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
+import {
+  checkStatus,
+  ConnectionError,
+  incomplete,
+  ownerActionRequired,
+  unexpectedPage,
+} from "../connection-errors.ts";
+import { milliunits } from "../money.ts";
+import { activityPage, discovery, loginResult, type card } from "./schemas.ts";
+
+// Read on load, so a missing setting stops the sync container at startup.
+const startDate = dateSetting("AMEX_START_DATE");
+const web = "https://www.americanexpress.com";
+const global = "https://global.americanexpress.com";
+const loginEndpoint = global + "/myca/logon/canlac/action/login";
+const activityEndpoint =
+  "https://functions.americanexpress.com/ReadAccountActivity.web.v1";
+// The dashboard sends signed-out visitors to the US login page; only the Canadian one signs in.
+const usLoginPath = "/en-us/account/login";
+const canadianLoginPath = "/en-ca/account/login";
+const screenTimeout = 30_000;
+const pageSize = 100;
+
+// A visible reCAPTCHA challenge. The invisible v3 anchor frame is on every page and is ignored.
+const captcha = 'iframe[src^="https://www.google.com/recaptcha/api2/bframe"]';
+const inactivityNotice =
+  "For your safety, we logged you out automatically after 5 minutes of inactivity. " +
+  "Please log in again.";
+
+type Screen = "login" | "methods" | "code" | "trust";
 
 export type AmexCard = z.infer<typeof card>;
 export type AmexPage = z.infer<typeof activityPage>;
 
-const pageSize = 100;
-const unreadable = () => new BankReadError("Unreadable Amex discovery state");
+export class Amex extends BrowserBank {
+  protected readonly bank = "amex";
+  protected readonly home = global + "/dashboard";
 
-function pairs(value: unknown) {
-  const entries = z.array(z.unknown()).parse(value);
-  if (entries.length % 2) throw unreadable();
-  const result: Record<string, unknown> = Object.create(null);
-  for (let index = 0; index < entries.length; index += 2) {
-    const key = entries[index];
-    if (typeof key !== "string" || Object.hasOwn(result, key))
-      throw unreadable();
-    result[key] = entries[index + 1];
+  // Login replies fail the sync only once our own credentials are submitted.
+  private credentialsSubmitted = false;
+  // AMEX_START_DATE (inclusive) through today in Halifax.
+  private readonly window = postedWindow("AMEX_START_DATE", startDate);
+  private stopWatching = () => {};
+
+  protected isTrusted(url: URL) {
+    return (
+      (url.origin === web || url.origin === global) &&
+      !url.username &&
+      !url.password
+    );
   }
-  return result;
+
+  protected endpointOf(response: Response): Endpoint | undefined {
+    if (isSummary(response)) return "account-summary";
+    if (isActivity(response)) return "activity";
+    if (isLogin(response)) return "sign-in";
+  }
+
+  protected override async prepareTab() {
+    const onResponse = (response: Response) => {
+      if (
+        this.credentialsSubmitted &&
+        isLogin(response) &&
+        isCredentialSubmission(response.request())
+      ) {
+        void checkLogin(response).catch((error: unknown) =>
+          this.stopWith(error),
+        );
+      }
+    };
+    const onRequestFailed = (request: Request) => {
+      if (this.credentialsSubmitted && request.url() === loginEndpoint) {
+        this.stopWith(
+          new ConnectionError(
+            "unavailable",
+            "The American Express sign-in request did not complete.",
+          ),
+        );
+      }
+    };
+    this.page.on("response", onResponse);
+    this.page.on("requestfailed", onRequestFailed);
+    this.stopWatching = () => {
+      this.page.off("response", onResponse);
+      this.page.off("requestfailed", onRequestFailed);
+    };
+  }
+
+  protected override async cleanUpTab() {
+    this.stopWatching();
+  }
+
+  // Moves through whichever sign-in screens the bank shows until the dashboard opens.
+  protected async login() {
+    this.failOnSight(
+      this.page.locator(captcha),
+      new ConnectionError(
+        "blocked",
+        "American Express requires a browser security check.",
+      ),
+    );
+    let screen = await this.nextScreen(["login", "methods", "code", "trust"], {
+      summary: true,
+      restoring: true,
+      canadianEntry: true,
+    });
+    if (screen === "canadian-entry") {
+      this.stage("navigation");
+      await this.page.goto(web + canadianLoginPath, {
+        waitUntil: "domcontentloaded",
+        signal: this.signal,
+        timeout: 45_000,
+      });
+      screen = await this.nextScreen(["login", "methods", "code", "trust"], {
+        summary: true,
+        restoring: true,
+      });
+    }
+    this.failOnSight(
+      this.page.getByText(inactivityNotice, { exact: true }),
+      new ConnectionError(
+        "expired",
+        "American Express ended this session after inactivity.",
+      ),
+    );
+    if (screen === "login") {
+      const since = this.mark();
+      await this.signIn();
+      screen = await this.nextScreen(["methods", "code", "trust"], {
+        summary: true,
+        since,
+      });
+    }
+    if (screen === "methods") {
+      await this.requestCode();
+      screen = await this.nextScreen(["code"]);
+    }
+    if (screen === "code") {
+      const since = this.mark();
+      await this.enterCode();
+      screen = await this.nextScreen(["trust"], { summary: true, since });
+    }
+    if (screen === "trust") {
+      const since = this.mark();
+      await this.declineTrust();
+      screen = await this.nextScreen([], { summary: true, since });
+    }
+    if (typeof screen === "string") unexpectedPage("amex");
+    return screen;
+  }
+
+  // Waits for one of `accept` or, with `summary`, the dashboard. A verification question
+  // other than the code is blocked. `restoring` gives a saved session time to replace the
+  // login form; `canadianEntry` also watches for the US login page.
+  private async nextScreen(
+    accept: Screen[],
+    {
+      summary = false,
+      since = 0,
+      restoring = false,
+      canadianEntry = false,
+    }: {
+      summary?: boolean;
+      since?: number;
+      restoring?: boolean;
+      canadianEntry?: boolean;
+    } = {},
+  ): Promise<Screen | "question" | "canadian-entry" | Response> {
+    const all = signInScreens(this.page);
+    const screens = Object.fromEntries(
+      [...accept, "question" as const].map((name) => [name, all[name]]),
+    ) as Record<Screen | "question", Locator>;
+    const stop = new AbortController();
+    const waits: Promise<Screen | "question" | "canadian-entry" | Response>[] =
+      [
+        this.waitForScreen(screens, {
+          summary: summary ? isOpenDashboard : undefined,
+          since,
+          restoreWait: restoring ? undefined : 0,
+          timeout: screenTimeout,
+        }),
+      ];
+    if (canadianEntry) {
+      waits.push(
+        this.page
+          .waitForURL((url) => isWebPage(url, usLoginPath), {
+            waitUntil: "commit",
+            signal: AbortSignal.any([this.signal, stop.signal]),
+            timeout: screenTimeout,
+          })
+          .then(() => "canadian-entry" as const),
+      );
+    }
+    try {
+      const found = await Promise.race(waits);
+      if (found === "question") ownerActionRequired("amex");
+      // Only the Canadian login page signs in.
+      if (
+        found === "login" &&
+        !isWebPage(new URL(this.page.url()), canadianLoginPath)
+      ) {
+        unexpectedPage("amex");
+      }
+      return found;
+    } finally {
+      stop.abort();
+    }
+  }
+
+  private async signIn() {
+    const page = this.page;
+    const signal = this.signal;
+    this.stage("username");
+    if (await visible(page.getByRole("dialog")).count()) {
+      ownerActionRequired("amex");
+    }
+    const form = loginForm(page);
+    const { username, password } = this.credentials();
+    await visible(form.locator("#eliloUserID")).fill(username, { signal });
+    this.stage("password");
+    await visible(form.locator('#eliloPassword[type="password"]')).fill(
+      password,
+      { signal },
+    );
+    this.stage("submit");
+    this.credentialsSubmitted = true;
+    await visible(form.locator('#loginSubmit[type="submit"]')).click({
+      signal,
+    });
+  }
+
+  // Amex says the code is only sent to the channel chosen here, so the owner picks it.
+  private async requestCode() {
+    const signal = this.signal;
+    this.stage("methods");
+    const form = moduleForm(this.page, "identity-components-otp");
+    let email: Locator | undefined;
+    for (const radio of await visible(
+      form.locator('input[type="radio"]'),
+    ).all()) {
+      if (!(await radio.isEnabled())) continue;
+      const option = JSON.parse(String(await radio.getAttribute("value"))) as {
+        deliveryMethod?: unknown;
+      };
+      if (option.deliveryMethod === "EMAIL") email = radio;
+    }
+    if (!email) ownerActionRequired("amex");
+    await this.chooseMfaMethod(["Email"]);
+    await email.check({ signal });
+    this.stage("delivery");
+    await form
+      .getByRole("button", { name: "Continue", exact: true })
+      .click({ signal });
+  }
+
+  private async enterCode() {
+    this.stage("code");
+    const code = await this.askMfaCode("Email", 6);
+    await codeField(this.page).fill(code, { signal: this.signal });
+    this.stage("verification");
+    await question(this.page)
+      .getByRole("button", { name: "Continue", exact: true })
+      .click({ signal: this.signal });
+  }
+
+  // Continuing with "trust this device" unchecked goes straight back to sign-in, without enrolling.
+  private async declineTrust() {
+    const form = moduleForm(this.page, "trust");
+    const heading = form.getByRole("heading", {
+      name: "Security Verification: Trust Device",
+      exact: true,
+    });
+    const trust = visible(form.locator('#trustDevice[type="checkbox"]'));
+    const deviceName = visible(form.locator("#device-name-input"));
+    if (
+      (await heading.count()) !== 1 ||
+      (await trust.count()) !== 1 ||
+      (await deviceName.count()) !== 1 ||
+      (await trust.isChecked())
+    ) {
+      ownerActionRequired("amex");
+    }
+    await form
+      .getByRole("button", { name: "Continue", exact: true })
+      .click({ signal: this.signal });
+  }
+
+  protected async readAccounts(dashboard: Response) {
+    const cards = this.matchAccounts(
+      dashboardCards(await dashboard.text()),
+      (card) => card.account_key,
+    );
+    this.stage("history");
+    const accounts = [];
+    for (const match of cards) {
+      const pages = await this.readActivity(match.account);
+      accounts.push(cardActivity(match, pages, this.window));
+    }
+    return { kind: "posted", accounts } satisfies PostedSnapshot;
+  }
+
+  // Opens the card's posted activity, page by page, until every row Amex counted is read.
+  private async readActivity(card: AmexCard) {
+    const pages: AmexPage[] = [];
+    let count = 0;
+    let total = 0;
+    do {
+      const route = new URL("/activity", global);
+      route.search = new URLSearchParams({
+        account_key: card.account_key,
+        startDate: this.window.start,
+        endDate: this.window.end,
+        status: "posted",
+        ...(pages.length ? { page: String(pages.length + 1) } : {}),
+      }).toString();
+      const since = this.mark();
+      const [response] = await Promise.all([
+        this.waitForResponse(isActivity, { since }),
+        this.page.goto(route.href, {
+          waitUntil: "domcontentloaded",
+          signal: this.signal,
+        }),
+      ]);
+      checkStatus(response.status(), response.headers()["retry-after"]);
+      const latest = parse(activityPage, await this.readJson(response));
+      const latestCount = latest.activityData.data.reduce(
+        (sum, group) => sum + group.transactions.length,
+        0,
+      );
+      if (!pages.length) total = latest.activityData.totalTransactionCount;
+      if (!latestCount && count < total) incomplete();
+      pages.push(latest);
+      count += latestCount;
+    } while (count < total);
+    return pages;
+  }
+}
+
+function visible(locator: Locator) {
+  return locator.filter({ visible: true });
+}
+function moduleForm(page: Page, name: string) {
+  return visible(page.locator(`[data-module-name="${name}"] form`));
+}
+function loginForm(page: Page) {
+  return visible(page.locator("#LoginComponent form"));
+}
+function question(page: Page) {
+  return moduleForm(page, "identity-components-question");
+}
+function codeField(page: Page) {
+  return question(page)
+    .locator('#question-input[autocomplete="one-time-code"]')
+    .and(question(page).getByLabel("Verification Code", { exact: true }))
+    .filter({ visible: true });
+}
+
+function signInScreens(page: Page): Record<Screen | "question", Locator> {
+  return {
+    login: loginForm(page),
+    methods: moduleForm(page, "identity-components-otp"),
+    code: codeField(page),
+    trust: moduleForm(page, "trust"),
+    // Any other verification question needs the owner.
+    question: question(page).filter({
+      has: page.locator("input"),
+      hasNot: page.locator('#question-input[autocomplete="one-time-code"]'),
+    }),
+  };
+}
+
+function isWebPage(url: URL, path: string) {
+  return url.origin === web && url.pathname === path;
+}
+function isLogin(response: Response) {
+  return (
+    response.url() === loginEndpoint && response.request().method() === "POST"
+  );
+}
+function isSummary(response: Response) {
+  const url = new URL(response.url());
+  return (
+    response.request().isNavigationRequest() &&
+    url.origin === global &&
+    ["/dashboard", "/activity"].includes(url.pathname)
+  );
+}
+// A redirect to sign-in is not an open dashboard.
+function isOpenDashboard(response: Response) {
+  return isSummary(response) && response.ok();
+}
+function isActivity(response: Response) {
+  return (
+    response.url() === activityEndpoint &&
+    response.request().method() === "POST"
+  );
+}
+// The login request after the verification code carries mfaId; only the first one is ours.
+function isCredentialSubmission(request: Request) {
+  const body = new URLSearchParams(request.postData() ?? "");
+  return body.get("request_type") === "login" && !body.has("mfaId");
+}
+
+async function checkLogin(response: Response) {
+  if ([403, 429].includes(response.status())) {
+    checkStatus(response.status(), response.headers()["retry-after"]);
+  }
+  const body: unknown = await response.json();
+  const result = loginResult.safeParse(body);
+  if (!result.success) {
+    const keys =
+      typeof body === "object" && body
+        ? Object.keys(body).join(",")
+        : typeof body;
+    throw new ConnectionError(
+      "unavailable",
+      "American Express sign-in returned an unrecognised response " +
+        `(status ${response.status()}, keys ${keys}).`,
+    );
+  }
+  if ("errorCode" in result.data) checkLoginCode(result.data.errorCode);
+}
+
+// Throws the error a sign-in errorCode means. LGON013 asks for the verification code
+// that follows; captcha codes mean a browser check this importer can't pass.
+export function checkLoginCode(errorCode: string) {
+  if (/captcha/i.test(errorCode)) {
+    throw new ConnectionError(
+      "blocked",
+      "American Express requires a browser security check.",
+    );
+  }
+  if (errorCode === "LGON013") return;
+  if (errorCode === "LGON001") {
+    throw new ConnectionError(
+      "credentials",
+      "American Express declined the current User ID or password.",
+    );
+  }
+  if (errorCode === "LGON005") ownerActionRequired("amex");
+  throw new ConnectionError(
+    "unavailable",
+    `American Express sign-in failed with ${errorCode}.`,
+  );
+}
+
+// The cards listed in the dashboard's embedded state. Unreadable state is an unexpected page.
+export function dashboardCards(html: string) {
+  let state: unknown;
+  try {
+    state = initialState(html);
+  } catch {
+    unexpectedPage("amex");
+  }
+  const products = Object.values(
+    parse(discovery, state).modules["axp-myca-root"].resources.memberProductsV2
+      .items,
+  );
+  const [product, ...others] = products;
+  if (!product || others.length) {
+    incomplete("Ambiguous Amex account discovery");
+  }
+  const cards = product.accounts;
+  if (new Set(cards.map((card) => card.account_token)).size !== cards.length) {
+    incomplete("Repeated Amex account token");
+  }
+  return cards;
 }
 
 // The page embeds its state as a JSON string of Transit data. Decode it; never run the script.
-export function initialState(html: string): unknown {
+function initialState(html: string): unknown {
+  const unreadable = () => new Error("Unreadable Amex dashboard state");
   const scripts = [
     ...html.matchAll(
       /<script\b[^>]*\bid=["']initial-state["'][^>]*>([\s\S]*?)<\/script>/g,
@@ -40,53 +498,48 @@ export function initialState(html: string): unknown {
         ];
   const literal = assignments.length === 1 ? assignments[0]?.[1] : undefined;
   if (literal === undefined) throw unreadable();
+  const encoded: unknown = JSON.parse(literal);
+  if (typeof encoded !== "string") throw unreadable();
+
+  // Transit maps arrive as flat [key, value, key, value, ...] arrays.
+  const pairs = (value: unknown) => {
+    if (!Array.isArray(value) || value.length % 2) throw unreadable();
+    const result: Record<string, unknown> = Object.create(null);
+    for (let index = 0; index < value.length; index += 2) {
+      const key: unknown = value[index];
+      if (typeof key !== "string" || Object.hasOwn(result, key)) {
+        throw unreadable();
+      }
+      result[key] = value[index + 1];
+    }
+    return result;
+  };
   return transit
     .reader("json", {
       handlers: { iM: pairs, iL: (value) => value },
       mapBuilder: {
         init: () => Object.create(null),
         add: (map, key, value) => {
-          if (typeof key !== "string" || Object.hasOwn(map, key))
+          if (typeof key !== "string" || Object.hasOwn(map, key)) {
             throw unreadable();
+          }
           map[key] = value;
           return map;
         },
         finalize: (map) => map,
       },
     })
-    .read(z.string().parse(JSON.parse(literal)));
+    .read(encoded);
 }
 
-export function validateCards(state: unknown, expectedIds: string[]) {
-  const products = Object.values(
-    discovery.parse(state).modules["axp-myca-root"].resources.memberProductsV2
-      .items,
-  );
-  const [product, ...others] = products;
-  if (!product || others.length)
-    throw new BankReadError("Ambiguous Amex account discovery");
-  const cards = product.accounts;
-  const ids = cards.map((candidate) => accountId(candidate.account_key));
-  if (
-    ids.length !== expectedIds.length ||
-    new Set(ids).size !== ids.length ||
-    new Set(cards.map((candidate) => candidate.account_token)).size !==
-      cards.length ||
-    ids.some((id) => !expectedIds.includes(id))
-  ) {
-    throw new BankReadError("Unexpected Amex account set");
-  }
-  return cards;
-}
-
-export function readCard(
-  card: AmexCard,
+// One card's activity pages, as its account in the sync result.
+export function cardActivity(
+  { id, account: card }: { id: string; account: AmexCard },
   pages: AmexPage[],
-  start: string,
-  end: string,
+  { start, end }: PostedWindow,
 ) {
   const [first] = pages;
-  if (!first) throw new BankReadError("Missing Amex activity");
+  if (!first) incomplete("Missing Amex activity");
   const total = first.activityData.totalTransactionCount;
   const pageRows = pages.map((page) =>
     page.activityData.data.flatMap((group) => group.transactions),
@@ -96,7 +549,7 @@ export function readCard(
     rows.length !== total ||
     new Set(rows.map((row) => row.identifier)).size !== rows.length
   ) {
-    throw new BankReadError("Incomplete Amex activity");
+    incomplete("Incomplete Amex activity");
   }
   for (const [index, page] of pages.entries()) {
     const { member, activityData } = page;
@@ -108,18 +561,22 @@ export function readCard(
       activityData.totalTransactionCount !== total ||
       pageRows[index]?.length !== Math.min(pageSize, total - index * pageSize)
     ) {
-      throw new BankReadError("Unexpected Amex activity window or identity");
+      incomplete("Unexpected Amex activity window or identity");
     }
   }
-  const id = accountId(card.account_key);
   const transactions = rows.map((row) => {
+    const amount = milliunits(row.transactionAmount.amount, 2);
+    // Credits are negative amounts and debits are positive ones.
+    if (row.type === "CREDIT" ? amount > 0 : amount < 0) {
+      incomplete("Amex amount sign does not match its type");
+    }
     if (row.chargeDate < start || row.chargeDate > end || row.postDate > end) {
-      throw new BankReadError("Unexpected Amex posted transaction");
+      incomplete("Unexpected Amex posted transaction");
     }
     return {
       importId: hashedImportId("AMX", id, row.identifier),
       date: row.chargeDate,
-      amountMilliunits: -row.transactionAmount.amount || 0,
+      amountMilliunits: -amount,
       description: row.displayDescription,
     };
   });

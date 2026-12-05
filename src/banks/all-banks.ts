@@ -1,7 +1,6 @@
 // Bank id → its Bank class. Each bank's code loads only when its sync service asks for it.
 import type { BankId } from "../shared/banks.ts";
 import type { BankClass } from "./Bank.ts";
-import { legacyBrowserBank } from "./LegacyBankAdapter.ts";
 
 const banks: Record<BankId, () => Promise<BankClass>> = {
   "rogers-bank": async () =>
@@ -9,10 +8,8 @@ const banks: Record<BankId, () => Promise<BankClass>> = {
   bmo: async () => (await import("./bmo/BMO.ts")).BMO,
   "eq-bank": async () => (await import("./eq-bank/EQBank.ts")).EQBank,
   nbdb: async () => (await import("./nbdb/NBDB.ts")).NBDB,
-  // TEMPORARY: the banks below still run through their old live.ts.
-  tangerine: async () =>
-    legacyBrowserBank("tangerine", await import("./tangerine/live.ts")),
-  amex: async () => legacyBrowserBank("amex", await import("./amex/live.ts")),
+  tangerine: async () => (await import("./tangerine/Tangerine.ts")).Tangerine,
+  amex: async () => (await import("./amex/Amex.ts")).Amex,
   questrade: async () => (await import("./questrade/Questrade.ts")).Questrade,
 };
 

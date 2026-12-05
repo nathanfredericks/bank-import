@@ -4,14 +4,9 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  activityPage as amexActivityPage,
-} from "../../src/banks/amex/schemas.ts";
-import {
-  initialState,
-  readCard,
-  validateCards,
-} from "../../src/banks/amex/Amex.ts";
+import "./bank-settings.ts";
+import { activityPage as amexActivityPage } from "../../src/banks/amex/schemas.ts";
+import { cardActivity, dashboardCards } from "../../src/banks/amex/Amex.ts";
 import {
   bankRows,
   cardRows,
@@ -29,11 +24,7 @@ import {
   balanceSnapshot as nbdbBalances,
   portfolioAccounts,
 } from "../../src/banks/nbdb/NBDB.ts";
-import { decode } from "../../src/banks/reader-page.ts";
-import {
-  unexpectedPage,
-  ConnectionError,
-} from "../../src/banks/connection-errors.ts";
+import { ConnectionError } from "../../src/banks/connection-errors.ts";
 import { matchAccounts, parse } from "../../src/banks/Bank.ts";
 import { parseLosslessJson } from "../../src/banks/money.ts";
 import {
@@ -41,13 +32,10 @@ import {
   postedSnapshot as rogersSnapshot,
 } from "../../src/banks/rogers-bank/RogersBank.ts";
 import {
-  readAccounts as readTangerine,
-  validateAccounts,
+  accountsIn as tangerineAccounts,
+  postedSnapshot as tangerineSnapshot,
 } from "../../src/banks/tangerine/Tangerine.ts";
-import {
-  activityPage as tangerineActivityPage,
-  parseTangerineJson,
-} from "../../src/banks/tangerine/schemas.ts";
+import { activityPage as tangerineActivityPage } from "../../src/banks/tangerine/schemas.ts";
 import type { ReaderFlow } from "../../src/sync/attempt.ts";
 import { installFakeFetch } from "./fake-fetch.ts";
 
@@ -168,16 +156,22 @@ export function tangerineSyncResult(input: {
   start: string;
   end: string;
 }) {
-  const accounts = decode(() =>
-    validateAccounts(parseTangerineJson(input.accounts), input.accountIds),
+  const lossless = ["amount", "originalAmount", "id"];
+  const accounts = matchAccounts(
+    tangerineAccounts(parseLosslessJson(input.accounts, lossless)),
+    (account) => account.number,
+    input.accountIds,
   );
   const pages = input.activityPages.map((text) =>
-    decode(() => tangerineActivityPage.parse(parseTangerineJson(text))),
+    parse(tangerineActivityPage, parseLosslessJson(text, lossless)),
   );
   const [first, ...rest] = pages;
   if (!first) throw new Error("Tangerine needs at least one activity page");
   return asSent(
-    decode(() => readTangerine(accounts, [first, ...rest], input.start, input.end)),
+    tangerineSnapshot(accounts, [first, ...rest], {
+      start: input.start,
+      end: input.end,
+    }),
   );
 }
 
@@ -189,18 +183,16 @@ export function amexSyncResult(input: {
   start: string;
   end: string;
 }) {
-  let state: unknown;
-  try {
-    state = initialState(input.dashboardHtml);
-  } catch {
-    unexpectedPage("amex");
-  }
-  const cards = decode(() => validateCards(state, input.accountIds));
-  const accounts = cards.map((card) => {
-    const pages = (input.activityPages[card.account_key] ?? []).map((text) =>
-      decode(() => amexActivityPage.parse(JSON.parse(text))),
+  const cards = matchAccounts(
+    dashboardCards(input.dashboardHtml),
+    (card) => card.account_key,
+    input.accountIds,
+  );
+  const accounts = cards.map((match) => {
+    const pages = (input.activityPages[match.account.account_key] ?? []).map(
+      (text) => parse(amexActivityPage, parseLosslessJson(text, [])),
     );
-    return decode(() => readCard(card, pages, input.start, input.end));
+    return cardActivity(match, pages, { start: input.start, end: input.end });
   });
   return asSent({ kind: "posted", accounts });
 }
