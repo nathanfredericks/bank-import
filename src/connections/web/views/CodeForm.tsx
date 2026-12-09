@@ -60,11 +60,19 @@ export function CodeForm({
           value={value}
           onChange={setValue}
           onComplete={(code: string) => submit(code)}
-          containerClassName="justify-start"
+          containerClassName="justify-start max-w-full"
         >
-          <InputOTPGroup>
+          <InputOTPGroup className="max-w-full">
             {Array.from({ length: digits }, (_, index) => (
-              <InputOTPSlot key={index} index={index} className="size-11 text-lg" />
+              <InputOTPSlot
+                key={index}
+                index={index}
+                className={
+                  digits > 6
+                    ? "h-10 w-9 sm:size-11 text-base sm:text-lg"
+                    : "size-11 text-lg"
+                }
+              />
             ))}
           </InputOTPGroup>
         </InputOTP>

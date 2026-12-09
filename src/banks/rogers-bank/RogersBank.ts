@@ -325,7 +325,11 @@ export function buildSyncResult(id: string, activity: unknown) {
     activity,
   ).activitySummary;
   // Every row must be here: as many as Rogers counted, and fewer than 1000.
-  if (totalCount !== activities.length || totalCount >= 1000) incomplete();
+  if (totalCount !== activities.length || totalCount >= 1000) {
+    incomplete(
+      `Rogers activity count ${activities.length} !== totalCount ${totalCount}`,
+    );
+  }
 
   const occurrences = new Map<string, number>();
   const transactions = [];

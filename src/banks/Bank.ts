@@ -93,7 +93,13 @@ export function parse<S extends z.ZodType>(
   value: unknown,
 ): z.output<S> {
   const result = schema.safeParse(value);
-  if (!result.success) incomplete();
+  if (!result.success) {
+    const detail = result.error.issues
+      .slice(0, 5)
+      .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.code}`)
+      .join("; ");
+    incomplete(detail);
+  }
   return result.data;
 }
 
