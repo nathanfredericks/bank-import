@@ -228,51 +228,12 @@ export class RogersBank extends BrowserBank {
     const [account] = this.matchAccounts([accountNumberIn(detail)], (n) => n);
 
     const { fromDate, toDate } = halifaxWindow(10);
-    const activity = await this.fetchActivity(summary, base, fromDate, toDate);
+    const query = new URLSearchParams({ fromDate, toDate });
+    const activity = await this.readJson(
+      await this.get(summary, new URL(base + "/transactions?" + query)),
+      { lossless: ["value"] },
+    );
     return buildSyncResult(account!.id, activity);
-  }
-
-  private async fetchActivity(
-    summary: Response,
-    base: string,
-    fromDate: string,
-    toDate: string,
-  ) {
-    const fetchPage = async (offset: number) => {
-      const query = new URLSearchParams({
-        limit: "0",
-        offset: String(offset),
-        fromDate,
-        toDate,
-      });
-      const raw = await this.readJson(
-        await this.get(summary, new URL(base + "/transactions?" + query)),
-        { lossless: ["value"] },
-      );
-      return parse(activityResponse, raw).activitySummary;
-    };
-
-    const first = await fetchPage(1);
-    const { totalCount } = first;
-    if (totalCount >= 1000) {
-      incomplete(`Rogers activity totalCount ${totalCount} >= 1000`);
-    }
-    const activities = [...first.activities];
-    let pageMode = false;
-    let page = 2;
-    for (let requests = 1; activities.length < totalCount && requests < 20; requests++) {
-      let next = await fetchPage(pageMode ? page : 1 + activities.length);
-      if (!pageMode && next.activities.length === 0) {
-        pageMode = true;
-        next = await fetchPage(page);
-      }
-      if (next.activities.length === 0) break;
-      activities.push(...next.activities);
-      if (pageMode) page++;
-    }
-    return {
-      activitySummary: { totalCount, hasError: false as const, activities },
-    };
   }
 }
 
