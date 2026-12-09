@@ -59,6 +59,13 @@ test("duplicate import IDs count as success", async (t) => {
   await api.createTransactions([imported("one"), imported("two")]);
 });
 
+test("more transaction IDs than sent counts as success", async (t) => {
+  fakeYnab(t, [
+    { status: 201, json: { data: { transaction_ids: ["a", "b", "c"], duplicate_import_ids: [] } } },
+  ]);
+  await api.createTransactions([imported("one"), imported("two")]);
+});
+
 test("fewer confirmations than transactions sent fails", async (t) => {
   fakeYnab(t, [
     { status: 201, json: { data: { transaction_ids: ["x"], duplicate_import_ids: [] } } },

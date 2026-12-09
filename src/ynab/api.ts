@@ -78,11 +78,13 @@ export class YnabApi {
   // import ID as already present; anything less fails. There is no retry.
   async createTransactions(transactions: SaveTransaction[]) {
     const result = await this.request("/transactions", created, { transactions });
-    const duplicates = result.duplicate_import_ids.filter((id) =>
-      transactions.some((transaction) => transaction.import_id === id),
+    const duplicates = new Set(
+      result.duplicate_import_ids.filter((id) =>
+        transactions.some((transaction) => transaction.import_id === id),
+      ),
     );
-    const confirmed = result.transaction_ids.length + duplicates.length;
-    if (confirmed !== transactions.length) {
+    const confirmed = result.transaction_ids.length + duplicates.size;
+    if (confirmed < transactions.length) {
       throw new Error(
         `YNAB did not create every transaction: ${confirmed} of ${transactions.length} confirmed`,
       );
