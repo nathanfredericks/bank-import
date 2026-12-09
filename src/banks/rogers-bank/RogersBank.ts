@@ -90,13 +90,21 @@ export class RogersBank extends BrowserBank {
     const form = loginForm(this.page);
     const { username, password } = this.credentials();
     this.stage("username");
-    await form.locator("#Username").fill(username, { signal: this.signal });
+    await form.locator(usernameInput).first().fill(username, { signal: this.signal });
+    const passwordField = this.page.locator(passwordInput).filter({ visible: true }).first();
+    if ((await passwordField.count()) === 0) {
+      await form
+        .getByRole("button", { name: /^Continue$/i })
+        .click({ signal: this.signal });
+      await passwordField.waitFor({ signal: this.signal });
+    }
     this.stage("password");
-    await form.locator("#Password").fill(password, { signal: this.signal });
+    await passwordField.fill(password, { signal: this.signal });
     this.stage("submit");
     const since = this.mark();
-    await form
-      .getByRole("button", { name: "Sign in", exact: true })
+    await this.page
+      .getByRole("button", { name: /^Sign in$/i })
+      .first()
       .click({ signal: this.signal });
     this.stage("authentication");
     const reply = await this.waitForResponse(isSignIn, { since });
@@ -250,11 +258,14 @@ function isAccountData(response: Response) {
   );
 }
 
+const usernameInput =
+  '#Username, input[aria-label="Username"], input[formcontrolname="username"], input[name="username"]';
+const passwordInput = '#Password, input[type="password"]';
+
 function loginForm(page: Page) {
   return page
     .locator("form")
-    .filter({ has: page.locator("#Username") })
-    .filter({ has: page.locator("#Password") })
+    .filter({ has: page.locator(usernameInput) })
     .filter({ visible: true });
 }
 function methodForm(page: Page) {
