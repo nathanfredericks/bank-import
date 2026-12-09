@@ -1,4 +1,5 @@
 // Questrade: renews the saved API token, then reads each linked account's Canadian-dollar equity.
+import { failures } from "../../shared/messages.ts";
 import { randomUUID } from "node:crypto";
 import { open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -32,19 +33,18 @@ export class Questrade extends Bank {
   async sync() {
     const linked = this.linkedAccounts();
     try {
-      this.progress("Checking your Questrade connection");
+      this.progress("signingIn");
       const token = await this.renew(await readRefreshToken());
       const { accounts } = await this.get(token, "v1/accounts", accountList, "account list");
       // Questrade may list accounts that are not linked; every linked one must be there.
       const listed = new Set(accounts.map((account) => account.number));
       if (linked.some(({ number }) => !listed.has(number))) {
-        throw new ConnectionError(
-          "incomplete",
-          "Questrade did not return all your linked accounts.",
-        );
+        throw new ConnectionError("incomplete", failures.accountsDiffer, {
+          detail: "a linked account is missing",
+        });
       }
       this.connected();
-      this.progress("Reading your Canadian-dollar equity");
+      this.progress("readingBalances");
       const result = [];
       for (const { id, number } of linked) {
         const { combinedBalances } = await this.get(
@@ -59,10 +59,7 @@ export class Questrade extends Bank {
     } catch (error) {
       this.signal.throwIfAborted();
       if (error instanceof ConnectionError) throw error;
-      throw new ConnectionError(
-        "unavailable",
-        "The Questrade connection could not finish.",
-      );
+      throw new ConnectionError("unavailable", failures.stoppedBeforeSignIn);
     }
   }
 
@@ -70,7 +67,8 @@ export class Questrade extends Bank {
   private linkedAccounts() {
     const invalid = new ConnectionError(
       "incomplete",
-      "Check the Questrade account mapping for your linked accounts.",
+      failures.accountsDiffer,
+      { detail: "QUESTRADE_ACCOUNT_MAP does not match" },
     );
     const ids = this.expectedAccounts;
     if (
@@ -89,7 +87,7 @@ export class Questrade extends Bank {
   // Spends the saved refresh token for an access token. Each refresh token works once, so
   // the file is reserved before spending it and the replacement is saved before anything else.
   private async renew(refreshToken: string): Promise<Token> {
-    this.progress("Renewing access with Questrade");
+    this.progress("signingIn");
     const temp = tokenPath + "." + randomUUID() + ".tmp";
     const file = await open(temp, "wx", 0o600);
     try {
@@ -105,10 +103,9 @@ export class Questrade extends Bank {
         redirect: "error",
       });
       if (response.status === 400) {
-        throw new ConnectionError(
-          "credentials",
-          "Questrade rejected the saved authorization. Reconnect your account.",
-        );
+        throw new ConnectionError("credentials", failures.loginRejected, {
+          detail: "refresh token rejected",
+        });
       }
       checkStatus(response, "token renewal");
       const body: unknown = await response.json().catch(() => {
@@ -158,10 +155,9 @@ export class Questrade extends Bank {
       redirect: "error",
     });
     if (response.status === 401) {
-      throw new ConnectionError(
-        "credentials",
-        "Questrade rejected the renewed authorization.",
-      );
+      throw new ConnectionError("credentials", failures.loginRejected, {
+        detail: "renewed access token rejected",
+      });
     }
     checkStatus(response, step);
     try {
@@ -177,10 +173,9 @@ async function readRefreshToken() {
     return savedToken.parse(JSON.parse(await readFile(tokenPath, "utf8")))
       .refreshToken;
   } catch {
-    throw new ConnectionError(
-      "credentials",
-      "Check the saved Questrade authorization.",
-    );
+    throw new ConnectionError("credentials", failures.loginMissing, {
+      detail: "saved refresh token unreadable",
+    });
   }
 }
 
@@ -189,28 +184,25 @@ function checkStatus(response: Response, step: string) {
     throw throttled(response.headers.get("retry-after"));
   }
   if (response.status !== 200) {
-    throw new ConnectionError(
-      "unavailable",
-      `Questrade ${step} returned HTTP ${response.status}.`,
-    );
+    throw new ConnectionError("unavailable", failures.bankError, {
+      detail: `${step}: HTTP ${response.status}`,
+    });
   }
 }
 
 function unexpected(step: string) {
-  return new ConnectionError(
-    "incomplete",
-    `Questrade ${step} returned an unexpected response.`,
-  );
+  return new ConnectionError("incomplete", failures.unexpectedReply, {
+    detail: step,
+  });
 }
 
 // The one Canadian-dollar total equity, rounded to the nearest milliunit.
 function cadEquity(combined: z.output<typeof balances>["combinedBalances"]) {
   const [cad, otherCad] = combined.filter((balance) => balance.currency === "CAD");
   if (!cad || otherCad) {
-    throw new ConnectionError(
-      "incomplete",
-      "Questrade did not return one Canadian-dollar equity balance.",
-    );
+    throw new ConnectionError("incomplete", failures.incomplete, {
+      detail: "not one Canadian-dollar equity balance",
+    });
   }
   return Math.round(cad.totalEquity * 1000);
 }

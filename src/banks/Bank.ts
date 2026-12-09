@@ -2,10 +2,15 @@
 import { createHash } from "node:crypto";
 import { v5 } from "uuid";
 import type { z } from "zod";
-import { bankLabels, type BankId } from "../shared/banks.ts";
+import type { BankId } from "../shared/banks.ts";
 import type { BankFlow } from "../sync/attempt.ts";
 import type { SyncResult } from "../shared/sync-result.ts";
 import { ConnectionError, incomplete } from "./connection-errors.ts";
+import {
+  codeLengthPrompt,
+  failures,
+  type ProgressStep,
+} from "../shared/messages.ts";
 
 type MatchMode = "exact" | "subset";
 
@@ -35,9 +40,9 @@ export abstract class Bank {
     return this.flow.signal;
   }
 
-  // Shows a short status line on the connections page.
-  protected progress(text: string) {
-    this.flow.progress(text);
+  // Shows one of the fixed progress steps on the connections page.
+  protected progress(step: ProgressStep) {
+    this.flow.progress(step);
   }
 
   // Tells the connections page the bank accepted the login. Cancel stops working after this.
@@ -61,11 +66,7 @@ export abstract class Bank {
     message?: string,
   ): Promise<Method> {
     if (!offered.length) {
-      throw new ConnectionError(
-        "blocked",
-        bankLabels[this.bank] +
-          " did not offer a supported verification method.",
-      );
+      throw new ConnectionError("blocked", failures.noCodeMethod);
     }
     return (await this.flow.choose(offered, message)) as Method;
   }
@@ -74,9 +75,9 @@ export abstract class Bank {
   protected async askMfaCode(method: string, digits: number) {
     let error: string | undefined;
     for (;;) {
-      const code = await this.flow.code(method, error);
+      const code = await this.flow.code(method, error, digits);
       if (code.length === digits && /^\d+$/.test(code)) return code;
-      error = `Enter the ${digits}-digit verification code.`;
+      error = codeLengthPrompt(digits);
     }
   }
 
@@ -114,7 +115,11 @@ export function matchAccounts<T>(
     (listed.length !== expected.length ||
       listed.some(({ id }) => !expected.includes(id)))
   ) {
-    incomplete("The bank listed a different set of accounts");
+    // The source IDs (hashes, as in EXPECTED_ACCOUNTS) let the owner fix the setting.
+    incomplete(
+      "The bank listed a different set of accounts: " +
+        JSON.stringify(listed.map(({ id }) => id)),
+    );
   }
   return expected.map((id) => {
     const [match, ...duplicates] = listed.filter((item) => item.id === id);

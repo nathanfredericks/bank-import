@@ -2,21 +2,31 @@
 import { randomUUID } from "node:crypto";
 import {
   codePattern,
+  codeStreakLimit,
   initialStatus,
   type Command,
   type PhaseState,
   type Status,
 } from "../shared/connection-status.ts";
 import { ConnectionError } from "../banks/connection-errors.ts";
-import type { BankId } from "../shared/banks.ts";
+import { bankLabels, type BankId } from "../shared/banks.ts";
+import {
+  codePrompt,
+  failures,
+  fillBank,
+  outcomes,
+  progressSteps,
+  prompts,
+  type ProgressStep,
+} from "../shared/messages.ts";
 import type { ImportReply } from "../shared/sync-result.ts";
 
 // What a bank's sync uses to report progress and ask the owner for MFA choices and codes.
 export interface BankFlow {
   signal: AbortSignal;
-  progress(text: string): void;
+  progress(step: ProgressStep): void;
   choose(methods: string[], message?: string): Promise<string>;
-  code(method: string, error?: string): Promise<string>;
+  code(method: string, error?: string, digits?: number): Promise<string>;
   connected(): void;
 }
 
@@ -26,19 +36,24 @@ export interface SyncFlow extends BankFlow {
 }
 
 export const IMPORT_TIMEOUT_MS = 600_000;
-export const CHECK_YNAB =
-  "The bank connection worked. Check YNAB before trying this import again.";
+export const SEAT_TIMEOUT_MS = 600_000;
+export const CHECK_YNAB = failures.checkYnab;
 
 // How long a sync may wait for each party, and what it fails with when the wait runs out.
 const limits = {
   bank: {
     ms: 90_000,
     error: () =>
-      new ConnectionError("unavailable", "The bank took too long to respond."),
+      new ConnectionError("unavailable", failures.bankTimedOut),
+  },
+  seat: {
+    ms: SEAT_TIMEOUT_MS,
+    error: () =>
+      new ConnectionError("unavailable", failures.browserBusy),
   },
   owner: {
     ms: 300_000,
-    error: () => new ConnectionError("expired", "The session timed out."),
+    error: () => new ConnectionError("expired", failures.ownerTimedOut),
   },
   ynab: {
     ms: IMPORT_TIMEOUT_MS,
@@ -63,6 +78,8 @@ export class Attempt {
   private answer?: (value: string) => void;
   private task?: Promise<void>;
   private timer?: ReturnType<typeof setTimeout>;
+  // Whether the current sync has asked the owner for a code or a code method.
+  private askedForCode = false;
 
   constructor(options: {
     bank: BankId;
@@ -79,8 +96,7 @@ export class Attempt {
         { phase: "failed" },
         {
           attention: true,
-          message:
-            "Bank Import restarted. Check the connection before starting again.",
+          message: failures.restarted,
         },
       );
     }
@@ -88,6 +104,9 @@ export class Attempt {
 
   // Sets the phase (dropping the old phase's options or method), applies the change and publishes.
   private update(phase: PhaseState, change: Change = {}) {
+    if (change.message !== undefined) {
+      change = { ...change, message: fillBank(change.message, bankLabels[this.shared.bank]) };
+    }
     this.shared = {
       ...this.shared,
       ...change,
@@ -100,16 +119,23 @@ export class Attempt {
 
   start(source: "owner" | "schedule") {
     if (this.task || (this.state.retryAt ?? 0) > Date.now()) return;
-    if (source === "schedule" && this.state.attention) return;
+    // While the bank waits for the owner, or keeps asking for codes, only the owner starts it.
+    if (
+      source === "schedule" &&
+      (this.state.attention || this.state.manualStart)
+    ) {
+      return;
+    }
     const controller = new AbortController();
     this.controller = controller;
+    this.askedForCode = false;
     this.update(
       { phase: "working" },
       {
         source,
         preview: undefined,
         attempt: randomUUID(),
-        message: "Opening your connection",
+        message: progressSteps.starting,
         connected: false,
         attention: false,
         problem: undefined,
@@ -155,21 +181,21 @@ export class Attempt {
     });
     return {
       signal,
-      progress: (text) => {
-        step();
-        this.update(progressPhase(), { message: text });
+      progress: (key) => {
+        step(key === "waitingForBrowser" ? "seat" : "bank");
+        this.update(progressPhase(), { message: progressSteps[key] });
       },
       choose: (methods, message) =>
         this.ask(
           controller,
           { phase: "choose", options: methods },
-          message ?? "How would you like to get your code?",
+          message ?? prompts.chooseMethod,
         ),
-      code: (method, error) =>
+      code: (method, error, digits) =>
         this.ask(
           controller,
-          { phase: "code", method },
-          error ?? "Enter your verification code.",
+          { phase: "code", method, digits },
+          error ?? codePrompt(method, digits),
         ),
       connected: () => {
         step();
@@ -178,14 +204,14 @@ export class Attempt {
           {
             connected: true,
             attention: false,
-            message: "Fetching your accounts",
+            message: progressSteps.readingAccounts,
           },
         );
       },
       importing: () => {
         step("ynab");
         this.update(progressPhase(), {
-          message: "Checking the import with YNAB",
+          message: progressSteps.checkingWithYnab,
         });
       },
     };
@@ -195,6 +221,7 @@ export class Attempt {
     const { signal } = controller;
     signal.throwIfAborted();
     this.wait(controller, "owner");
+    this.askedForCode = true;
     return new Promise<string>((resolve, reject) => {
       const abort = () => reject(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
@@ -203,7 +230,13 @@ export class Attempt {
         this.wait(controller, "bank");
         this.update(
           { phase: "working" },
-          { message: "Waiting for the bank", attention: true },
+          {
+            message:
+              phase.phase === "code"
+                ? progressSteps.checkingCode
+                : progressSteps.waitingForBank,
+            attention: true,
+          },
         );
         resolve(value);
       };
@@ -212,15 +245,23 @@ export class Attempt {
   }
 
   private finish(preview: boolean) {
+    // A finished sync that needed a code adds to the streak; one that didn't ends it,
+    // and a bank that no longer asks goes back to its schedule.
+    const codeStreak = this.askedForCode ? (this.state.codeStreak ?? 0) + 1 : 0;
+    const manualStart = codeStreak >= codeStreakLimit;
+    const done = preview ? outcomes.previewed : outcomes.imported;
     this.update(
       { phase: "done" },
       {
         connected: true,
         attention: false,
         preview,
-        message: preview
-          ? "Your accounts were checked. No changes were made in YNAB."
-          : "Import complete",
+        codeStreak,
+        manualStart: manualStart || undefined,
+        message:
+          manualStart && !this.state.manualStart
+            ? done + outcomes.manualStart(codeStreak)
+            : done,
       },
     );
   }
@@ -229,7 +270,7 @@ export class Attempt {
     if (reason === "canceled") {
       this.update(
         { phase: "canceled" },
-        { attention: true, message: "Canceled" },
+        { attention: true, message: outcomes.canceled },
       );
       return;
     }
@@ -239,14 +280,16 @@ export class Attempt {
         : new ConnectionError(
             "unavailable",
             this.state.connected
-              ? "Your connection worked, but the import didn’t finish."
-              : "The bank connection didn’t finish.",
+              ? failures.stoppedAfterSignIn
+              : failures.stoppedBeforeSignIn,
           );
     console.error(
       JSON.stringify({
         event: "reader_failed",
         bank: this.state.bank,
         reason: failure.reason,
+        message: failure.message,
+        detail: failure.detail,
         error: reason instanceof Error ? reason.name : typeof reason,
       }),
     );
@@ -292,7 +335,7 @@ export class Attempt {
 
   async close() {
     this.controller?.abort(
-      new ConnectionError("unavailable", "Bank Import restarted."),
+      new ConnectionError("unavailable", failures.restarted),
     );
     await this.task;
   }

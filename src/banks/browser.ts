@@ -1,17 +1,32 @@
-// Starts Chrome with the saved browser profile (and Xvfb on Linux) and keeps one tab open between syncs.
+// Starts CloakBrowser (patched Chromium) with the saved browser profile, and Xvfb on Linux.
+// Only one bank's browser runs at a time (see browser-seat.ts); it closes after each sync,
+// so the profile also keeps the browser's fingerprint seed and the bank's session cookies.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir } from "node:fs/promises";
-import { chromium, type Page } from "playwright";
+import { randomInt } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  CloakBrowserLicenseError,
+  launchPersistentContext,
+} from "cloakbrowser";
+import type { BrowserContext, Page } from "playwright-core";
 import { required } from "../shared/env.ts";
 import { halifaxTimeZone } from "../shared/dates.ts";
+import { takeSeat } from "./browser-seat.ts";
+import { ConnectionError } from "./connection-errors.ts";
+import { failures } from "../shared/messages.ts";
 
 const xDisplay = process.env.DISPLAY;
-const executablePath = process.env.BROWSER_EXECUTABLE_PATH || undefined;
-const launchArgs = commaList(process.env.BROWSER_LAUNCH_ARGS);
-const ignoreDefaultArgs = commaList(process.env.BROWSER_IGNORE_DEFAULT_ARGS);
 const proxyServer = process.env.BROWSER_PROXY_SERVER;
-const inheritedEnvironment = ["PATH", "HOME", "TMPDIR", "XAUTHORITY", "LANG"];
+const inheritedEnvironment = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "XAUTHORITY",
+  "LANG",
+  "CLOAKBROWSER_LICENSE_KEY",
+];
 
 type Display = { name?: string; release?: () => void };
 
@@ -53,13 +68,6 @@ async function startDisplay(signal: AbortSignal): Promise<Display> {
   }
 }
 
-function commaList(value: string | undefined) {
-  return value
-    ?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 async function openContext(signal: AbortSignal) {
   // Read here, not at import, so tests can load bank classes without a browser profile.
   const profileDir = required("PROFILE_DIR");
@@ -70,89 +78,121 @@ async function openContext(signal: AbortSignal) {
   }
   const screen = await startDisplay(signal);
   if (screen.name) env.DISPLAY = screen.name;
-  const context = await chromium
-    .launchPersistentContext(profileDir, {
-      headless: false,
-      viewport: null,
+  // Timezone and locale go through CloakBrowser's binary flags, not Playwright's
+  // detectable emulation. CloakBrowser adds the licence key and status file to `env`.
+  const seed = await fingerprintSeed(profileDir);
+  const context = await launchPersistentContext({
+    userDataDir: profileDir,
+    args: ["--fingerprint=" + seed],
+    headless: false,
+    humanize: true,
+    timezone: halifaxTimeZone,
+    locale: "en-CA",
+    proxy: proxyServer || undefined,
+    launchOptions: {
+      env,
       handleSIGINT: false,
       handleSIGTERM: false,
-      chromiumSandbox: true,
       acceptDownloads: false,
-      env,
-      timezoneId: halifaxTimeZone,
-      executablePath,
-      args: launchArgs,
-      ignoreDefaultArgs,
-      proxy: proxyServer ? { server: proxyServer } : undefined,
-    })
-    .catch(() => {
-      screen.release?.();
-      throw new Error(
-        "Could not start sandboxed Chromium. " +
-          "Check the browser installation, display and profile.",
-      );
-    });
+    },
+  }).catch((error: unknown) => {
+    screen.release?.();
+    if (error instanceof CloakBrowserLicenseError) throw error;
+    throw new Error(
+      "Could not start CloakBrowser. " +
+        "Check the browser installation, display and profile.",
+    );
+  });
   context.once("close", () => {
-    if (keptPage?.context() === context) keptPage = undefined;
     screen.release?.();
   });
-  return context;
+  await restoreSessionCookies(context, profileDir);
+  return { context, display: screen.name };
 }
 
-// The tab kept open between syncs, so the next sync can reuse the bank's signed-in page.
-let keptPage: Page | undefined;
+// CloakBrowser picks a new fingerprint on every launch unless given a seed, and banks
+// remember a device by its fingerprint. So each profile keeps the seed it started with.
+export async function fingerprintSeed(profileDir: string) {
+  const file = join(profileDir, "fingerprint-seed");
+  const saved = (await readFile(file, "utf8").catch(() => "")).trim();
+  if (/^\d{5}$/.test(saved)) return saved;
+  const seed = String(randomInt(10_000, 100_000));
+  await writeFile(file, seed, { mode: 0o600 });
+  return seed;
+}
+
+// Chromium drops cookies without an expiry when it closes, and banks keep their signed-in
+// session in those. They are saved in the profile before closing and put back at launch.
+function sessionCookieFile(profileDir: string) {
+  return join(profileDir, "session-cookies.json");
+}
+
+async function restoreSessionCookies(context: BrowserContext, profileDir: string) {
+  const saved = await readFile(sessionCookieFile(profileDir), "utf8").catch(() => "");
+  if (!saved) return;
+  await context.addCookies(JSON.parse(saved)).catch(() => {});
+}
+
+async function saveSessionCookies(context: BrowserContext, profileDir: string) {
+  const cookies = await context.cookies();
+  const session = cookies.filter((cookie) => cookie.expires === -1);
+  await writeFile(sessionCookieFile(profileDir), JSON.stringify(session), {
+    mode: 0o600,
+  });
+}
+
+// The sync error for CloakBrowser refusing its licence, at launch or on first use.
+// A taken seat or an unreachable licence server passes; a bad key or setup needs the owner.
+export function licenseFailure(error: unknown) {
+  if (!(error instanceof CloakBrowserLicenseError)) return undefined;
+  if (/invalid, expired|local configuration/.test(error.message)) {
+    return new ConnectionError("blocked", failures.browserLicense);
+  }
+  return new ConnectionError("unavailable", failures.browserBusy);
+}
 
 export type Tab = {
   page: Page;
-  // Keeps the tab open for the next sync instead of closing the browser on release().
-  keep(): void;
-  // Closes the browser unless keep() was called.
+  // The X display the browser draws on, for the live view. None on macOS.
+  display?: string;
+  // Closes the browser and frees the seat.
   release(): Promise<void>;
 };
 
-// Reuses the kept tab, or starts Chrome with the saved profile. Aborting closes the browser.
-export async function openTab(signal: AbortSignal): Promise<Tab> {
-  if (keptPage?.isClosed()) await keptPage.context().close();
-  const previous = keptPage;
-  keptPage = undefined;
-  const context = previous?.context() ?? (await openContext(signal));
+// Takes the browser seat, then starts CloakBrowser with the saved profile.
+// Aborting closes the browser. `waiting` runs if another bank holds the seat.
+export async function openTab(
+  signal: AbortSignal,
+  waiting?: () => void,
+): Promise<Tab> {
+  const seat = await takeSeat(signal, waiting);
+  let context: BrowserContext;
+  let display: string | undefined;
+  try {
+    ({ context, display } = await openContext(signal));
+  } catch (error) {
+    seat.release();
+    throw error;
+  }
   const closeOnAbort = () => {
     void context.close().catch(() => {});
   };
   signal.addEventListener("abort", closeOnAbort, { once: true });
-  let kept = false;
   const release = async () => {
     signal.removeEventListener("abort", closeOnAbort);
-    if (!kept) await context.close();
+    try {
+      await saveSessionCookies(context, required("PROFILE_DIR")).catch(() => {});
+      await context.close();
+    } finally {
+      seat.release();
+    }
   };
   try {
     signal.throwIfAborted();
-    const page = previous ?? context.pages()[0] ?? (await context.newPage());
-    return {
-      page,
-      keep() {
-        kept = true;
-        keptPage = page;
-      },
-      release,
-    };
+    const page = context.pages()[0] ?? (await context.newPage());
+    return { page, display, release };
   } catch (error) {
     await release();
     throw error;
   }
-}
-
-// Leaves the tab on about:blank, the only tab in the browser, ready for the next sync.
-export async function parkOnBlankPage(page: Page, signal: AbortSignal) {
-  await page.goto("about:blank", { waitUntil: "load", signal });
-  signal.throwIfAborted();
-  const pages = page.context().pages();
-  if (pages.length !== 1 || pages[0] !== page || page.url() !== "about:blank") {
-    throw new Error("Bank page was not left blank");
-  }
-}
-
-// Closes the kept tab's browser, if there is one.
-export function closeBrowser() {
-  return keptPage?.context().close();
 }

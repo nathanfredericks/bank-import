@@ -1,5 +1,6 @@
 // BMO: signs in on www1.bmo.com (text-message code when asked) and reads 90 days of activity per account.
-import type { Page, Response } from "playwright";
+import { failures } from "../../shared/messages.ts";
+import type { Page, Response } from "playwright-core";
 import type { z } from "zod";
 import { halifaxWindow } from "../../shared/dates.ts";
 import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
@@ -28,6 +29,9 @@ const bankUrl =
 const cardUrl =
   site + "/api/cdb/utility/cache/transient-extended-credit-card-data/get";
 const credentialUrl = site + "/banking/services/signin/verifyCredential";
+// BMO's API can take over 10 seconds per reply, and the accounts list waits on several.
+const slowPage = 60_000;
+
 const summaryUrls = new Set([
   site +
     "/api/cdb/customer-product-and-service-directory/mysummary/getMySummary",
@@ -43,7 +47,6 @@ const expiredCodeText = "Oops! This code expired. Please get a new code below.";
 export class BMO extends BrowserBank {
   protected readonly bank = "bmo";
   protected readonly home = accountsAddress;
-  private removeCookieHandler = async () => {};
 
   protected isTrusted(url: URL) {
     return url.origin === site;
@@ -57,7 +60,7 @@ export class BMO extends BrowserBank {
     }
   }
 
-  // Closes the cookie banner once by confirming the default (minimal) choices.
+  // Closes the cookie banner by confirming the default (minimal) choices.
   protected override async prepareTab() {
     const page = this.page;
     const root = page.locator("#onetrust-consent-sdk");
@@ -65,27 +68,18 @@ export class BMO extends BrowserBank {
       name: "Cookie banner",
       exact: true,
     });
-    await page.addLocatorHandler(
-      banner,
-      async () => {
-        await banner
-          .getByRole("button", {
-            name: "Manage your preferences, Opens the preference center dialog",
-            exact: true,
-          })
-          .click();
-        await root
-          .getByRole("dialog", { name: "Manage your preferences", exact: true })
-          .getByRole("button", { name: "CONFIRM MY CHOICES", exact: true })
-          .click();
-      },
-      { times: 1 },
-    );
-    this.removeCookieHandler = () => page.removeLocatorHandler(banner);
-  }
-
-  protected override async cleanUpTab() {
-    await this.removeCookieHandler();
+    this.closeOnSight(banner, async () => {
+      await banner
+        .getByRole("button", {
+          name: "Manage your preferences, Opens the preference center dialog",
+          exact: true,
+        })
+        .click({ signal: this.signal });
+      await root
+        .getByRole("dialog", { name: "Manage your preferences", exact: true })
+        .getByRole("button", { name: "CONFIRM MY CHOICES", exact: true })
+        .click({ signal: this.signal });
+    });
   }
 
   // Returns the account summary, signing in and verifying a text-message code when asked.
@@ -95,27 +89,28 @@ export class BMO extends BrowserBank {
         name: "Your session has timed out",
         exact: true,
       }),
-      new ConnectionError("expired", "BMO's sign-in session timed out."),
+      new ConnectionError("expired", failures.sessionExpired),
     );
-    const switcher = this.page
-      .getByRole("button", { name: "Use a different account", exact: true })
-      .or(
-        this.page.getByRole("link", {
-          name: "Use a different account",
-          exact: true,
-        }),
-      )
+    // A remembered login shows a card chooser instead of the Login ID field; the saved
+    // login is always typed in through its "Use a different account" choice.
+    const chooser = this.page
+      .getByRole("combobox", { name: "Choose a card or Login ID", exact: true })
       .filter({ visible: true });
 
     const screen = await this.waitForScreen(
-      { login: loginId(this.page).or(switcher), methods: otpMethods(this.page) },
+      { login: loginId(this.page).or(chooser), methods: otpMethods(this.page) },
       { summary: isAccountSummary },
     );
     if (screen !== "login") {
       this.stage("authentication");
       return screen === "methods" ? this.verifyBySms() : screen;
     }
-    if (await switcher.count()) await switcher.click({ signal: this.signal });
+    if (await chooser.count()) {
+      await chooser.selectOption(
+        { label: "Use a different account" },
+        { signal: this.signal },
+      );
+    }
 
     const since = await this.signIn();
     const reply = await this.waitForScreen(
@@ -135,10 +130,9 @@ export class BMO extends BrowserBank {
     if (mfaAction === "" || mfaAction === "A") {
       return this.waitForResponse(isAccountSummary, { since });
     }
-    throw new ConnectionError(
-      "unavailable",
-      `BMO sign-in returned mfaAction "${mfaAction}" with isOTPSignIn "${isOTPSignIn}".`,
-    );
+    throw new ConnectionError("unavailable", failures.unexpectedReply, {
+      detail: `mfaAction "${mfaAction}" with isOTPSignIn "${isOTPSignIn}"`,
+    });
   }
 
   // Fills the saved login with "Remember me" ticked and submits it.
@@ -147,11 +141,11 @@ export class BMO extends BrowserBank {
     const login = loginId(this.page);
     await login.waitFor({ signal: this.signal, timeout: 5_000 });
     const form = this.page.locator("form").filter({ has: login });
-    this.progress("Signing in to BMO.");
+    this.progress("signingIn");
     this.stage("username");
     await login.fill(username, { signal: this.signal });
     await form
-      .getByRole("checkbox", { name: "Remember me", exact: true })
+      .locator('input[type="checkbox"][name="login-page-remember-me-checkbox"]')
       .check({ signal: this.signal });
     this.stage("password");
     await form
@@ -166,7 +160,8 @@ export class BMO extends BrowserBank {
     return since;
   }
 
-  // Sends a code by text message and enters it with "Trust this device" unticked.
+  // Sends a code by text message and enters it with "Trust this device" ticked, so
+  // later syncs from this profile (and its fingerprint seed) skip the code.
   private async verifyBySms() {
     const signal = this.signal;
     const methods = otpMethods(this.page);
@@ -183,7 +178,7 @@ export class BMO extends BrowserBank {
     await methods
       .getByRole("button", { name: "SEND CODE", exact: true })
       .click({ signal });
-    this.progress("Waiting for BMO's code screen");
+    this.progress("sendingCode");
 
     const form = this.page
       .locator("app-enter-otp-code")
@@ -191,22 +186,21 @@ export class BMO extends BrowserBank {
     const field = form.locator('input[name="login-otpCode-input"]');
     this.failOnSight(
       form.getByText(expiredCodeText, { exact: true }),
-      new ConnectionError(
-        "expired",
-        "BMO's verification code expired. Start a new connection.",
-      ),
+      new ConnectionError("expired", failures.codeExpired),
     );
     this.stage("code");
     await field.waitFor({ signal });
+    // Ticked before the code is typed: clicking it afterwards blurs the field, and BMO
+    // briefly shows its "valid code" error, which would read as a rejected code.
+    await form
+      .getByRole("checkbox", { name: "Trust this device", exact: true })
+      .check({ signal });
     const code = await this.askMfaCode(method, 6);
     await field.fill(code, { signal });
     // The field keeps its invalid flag until a debounced input event clears it.
     await form
       .locator('input[name="login-otpCode-input"][aria-invalid="true"]')
       .waitFor({ state: "hidden", signal });
-    await form
-      .getByRole("checkbox", { name: "Trust this device", exact: true })
-      .uncheck({ signal });
 
     this.stage("verification");
     const since = this.mark();
@@ -223,10 +217,7 @@ export class BMO extends BrowserBank {
         .click({ signal }),
     ]);
     if (result === "rejected") {
-      throw new ConnectionError(
-        "unavailable",
-        "BMO rejected the verification code.",
-      );
+      throw new ConnectionError("unavailable", failures.codeRejected);
     }
     return result;
   }
@@ -242,12 +233,12 @@ export class BMO extends BrowserBank {
       await this.page.waitForURL(accountsAddress, {
         signal: this.signal,
         waitUntil: "commit",
-        timeout: 15_000,
+        timeout: slowPage,
       });
     }
     this.connected();
     this.stage("history");
-    this.progress("Reading BMO account activity.");
+    this.progress("readingTransactions");
 
     const window = halifaxWindow(90);
     const result = [];
@@ -275,7 +266,7 @@ export class BMO extends BrowserBank {
     const cards = this.page
       .locator("app-accounts-list-group-item")
       .filter({ visible: true });
-    await cards.first().waitFor({ signal, timeout: 10_000 });
+    await cards.first().waitFor({ signal, timeout: slowPage });
     const matches = await cards.evaluateAll(
       (nodes, expected) =>
         nodes.flatMap((node, index) => {
@@ -291,18 +282,17 @@ export class BMO extends BrowserBank {
     );
     const [index] = matches;
     if (matches.length !== 1 || index === undefined) {
-      throw new ConnectionError(
-        "unavailable",
-        "BMO did not show exactly one matching account.",
-      );
+      throw new ConnectionError("unavailable", failures.accountsDiffer, {
+        detail: "not exactly one matching account",
+      });
     }
     const since = this.mark();
     const [response] = await Promise.all([
       this.waitForResponse((r) => isActivity(r, account.card), {
         since,
-        timeout: 15_000,
+        timeout: slowPage,
       }),
-      cards.nth(index).getByRole("link").click({ signal, timeout: 15_000 }),
+      cards.nth(index).getByRole("link").click({ signal, timeout: slowPage }),
     ]);
     checkStatus(response.status(), response.headers()["retry-after"]);
     return response;
@@ -316,10 +306,9 @@ export class BMO extends BrowserBank {
       BodyRq.filterFromDate !== window.fromDate ||
       BodyRq.filterToDate !== window.toDate
     ) {
-      throw new ConnectionError(
-        "incomplete",
-        "BMO's bank request is not for the expected window.",
-      );
+      throw new ConnectionError("incomplete", failures.incomplete, {
+        detail: "bank request is not for the expected window",
+      });
     }
     return bankRows(await this.readJson(response));
   }
@@ -334,44 +323,16 @@ export class BMO extends BrowserBank {
       request.fromDate !== window.fromDate ||
       request.toDate !== window.toDate
     ) {
-      throw new ConnectionError(
-        "incomplete",
-        "BMO's card request is not for the expected window.",
-      );
+      throw new ConnectionError("incomplete", failures.incomplete, {
+        detail: "card request is not for the expected window",
+      });
     }
     // The page sends card amounts as JSON numbers or strings; keep the digits as written.
-    const rows = cardRows(
+    // The request's window was checked above, so the rows cover all 90 days.
+    return cardRows(
       await this.readJson(response, { lossless: ["amount"] }),
       account,
     );
-    await this.requireNinetyDayFilter();
-    return rows;
-  }
-
-  // The card page only shows what its date filter covers, so it must be on 90 days.
-  private async requireNinetyDayFilter() {
-    const options = { signal: this.signal, timeout: 10_000 };
-    const dialog = this.page.getByRole("dialog", {
-      name: "Filter transactions",
-      exact: true,
-    });
-    await this.page
-      .getByRole("button", { name: "FILTER", exact: true })
-      .click(options);
-    const range = dialog
-      .getByRole("radiogroup", { name: "Filter by date", exact: true })
-      .getByRole("radio", { name: "90 days", exact: true });
-    const covered = await range.isChecked(options);
-    await dialog
-      .getByRole("button", { name: "Close", exact: true })
-      .click(options);
-    await dialog.waitFor({ ...options, state: "hidden" });
-    if (!covered) {
-      throw new ConnectionError(
-        "incomplete",
-        "BMO's credit-card activity filter is not set to 90 days.",
-      );
-    }
   }
 }
 
@@ -395,11 +356,9 @@ function isActivity(response: Response, card: boolean) {
   return response.url() === url && response.request().method() === "POST";
 }
 
+// BMO's labels change wording; the field names have not.
 function loginId(page: Page) {
-  return page.getByRole("textbox", {
-    name: "Card number or Login ID",
-    exact: true,
-  });
+  return page.locator('input[name="username-input"]').filter({ visible: true });
 }
 function otpMethods(page: Page) {
   return page.locator("app-select-otp-method").filter({ visible: true });

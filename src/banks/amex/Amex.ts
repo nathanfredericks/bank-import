@@ -1,5 +1,6 @@
 // American Express: signs in on the Canadian site and reads each card's posted activity since AMEX_START_DATE.
-import type { Locator, Page, Request, Response } from "playwright";
+import { failures } from "../../shared/messages.ts";
+import type { Locator, Page, Request, Response } from "playwright-core";
 import transit from "transit-js";
 import type { z } from "zod";
 import {
@@ -37,6 +38,13 @@ const inactivityNotice =
   "Please log in again.";
 
 type Screen = "login" | "methods" | "code" | "trust";
+
+// Amex's deliveryMethod values and the names the connections page shows for them.
+const codeMethods: Record<string, CodeMethod | undefined> = {
+  EMAIL: "Email",
+  SMS: "Text message",
+};
+type CodeMethod = "Email" | "Text message";
 
 type AmexCard = z.infer<typeof card>;
 type AmexPage = z.infer<typeof activityPage>;
@@ -96,10 +104,7 @@ export class Amex extends BrowserBank {
   protected async login() {
     this.failOnSight(
       this.page.locator(captchaChallenge),
-      new ConnectionError(
-        "blocked",
-        "American Express requires a browser security check.",
-      ),
+      new ConnectionError("blocked", failures.securityCheck),
     );
     let screen = await this.nextScreen(["login", "methods", "code", "trust"], {
       summary: true,
@@ -120,10 +125,9 @@ export class Amex extends BrowserBank {
     }
     this.failOnSight(
       this.page.getByText(inactivityNotice, { exact: true }),
-      new ConnectionError(
-        "expired",
-        "American Express ended this session after inactivity.",
-      ),
+      new ConnectionError("expired", failures.sessionExpired, {
+        detail: "ended after inactivity",
+      }),
     );
     if (screen === "login") {
       const since = this.mark();
@@ -144,10 +148,10 @@ export class Amex extends BrowserBank {
     }
     if (screen === "trust") {
       const since = this.mark();
-      await this.declineTrust();
+      await this.trustDevice();
       screen = await this.nextScreen([], { summary: true, since });
     }
-    if (typeof screen === "string") unexpectedPage("amex");
+    if (typeof screen === "string") unexpectedPage();
     // The dashboard response proves sign-in only once the page itself is on the dashboard
     // site; its navigation can commit a moment after the response arrives.
     await this.page.waitForURL((url) => url.origin === global, {
@@ -202,13 +206,13 @@ export class Amex extends BrowserBank {
     }
     try {
       const found = await Promise.race(waits);
-      if (found === "question") actionRequiredAtBank("amex");
+      if (found === "question") actionRequiredAtBank();
       // Only the Canadian login page signs in.
       if (
         found === "login" &&
         !isWebPage(new URL(this.page.url()), canadianLoginPath)
       ) {
-        unexpectedPage("amex");
+        unexpectedPage();
       }
       return found;
     } finally {
@@ -221,7 +225,7 @@ export class Amex extends BrowserBank {
     const signal = this.signal;
     this.stage("username");
     if (await visible(page.getByRole("dialog")).count()) {
-      actionRequiredAtBank("amex");
+      actionRequiredAtBank();
     }
     const form = await this.expectControl(loginForm(page), "sign-in form");
     const userField = await this.expectControl(
@@ -247,6 +251,9 @@ export class Amex extends BrowserBank {
     await submit.click({ signal });
   }
 
+  // The channel the code was sent to, once the owner has picked it.
+  private codeMethod?: CodeMethod;
+
   // Amex says the code is only sent to the channel chosen here, so the owner picks it.
   private async requestCode() {
     const signal = this.signal;
@@ -255,7 +262,9 @@ export class Amex extends BrowserBank {
       moduleForm(this.page, "identity-components-otp"),
       "verification method form",
     );
-    let email: Locator | undefined;
+    // Each radio's value names its channel; the first enabled one of each kind is offered.
+    const radios: Partial<Record<CodeMethod, Locator>> = {};
+    const seen: string[] = [];
     for (const radio of await visible(
       form.locator('input[type="radio"]'),
     ).all()) {
@@ -263,11 +272,20 @@ export class Amex extends BrowserBank {
       const option = JSON.parse(String(await radio.getAttribute("value"))) as {
         deliveryMethod?: unknown;
       };
-      if (option.deliveryMethod === "EMAIL") email = radio;
+      const kind = String(option.deliveryMethod);
+      seen.push(kind);
+      const method = codeMethods[kind];
+      if (method) radios[method] ??= radio;
     }
-    if (!email) actionRequiredAtBank("amex");
-    await this.chooseMfaMethod(["Email"]);
-    await email.check({ signal });
+    const offered = (Object.keys(radios) as CodeMethod[]).sort();
+    // The channel names only, never the masked address or number.
+    console.error(JSON.stringify({ event: "amex_code_methods", seen }));
+    if (!offered.length) actionRequiredAtBank();
+    const method = await this.chooseMfaMethod(offered);
+    this.codeMethod = method;
+    // The page draws its own radio over the input, so the click skips Playwright's
+    // "receives events" check; check() still confirms the radio ended up selected.
+    await radios[method]?.check({ signal, force: true });
     this.stage("delivery");
     const next = await this.expectControl(
       form.getByRole("button", { name: "Continue", exact: true }),
@@ -283,7 +301,7 @@ export class Amex extends BrowserBank {
       "verification code field",
       { editable: true },
     );
-    const code = await this.askMfaCode("Email", 6);
+    const code = await this.askMfaCode(this.codeMethod ?? "Email", 6);
     await field.fill(code, { signal: this.signal });
     this.stage("verification");
     const next = await this.expectControl(
@@ -293,8 +311,8 @@ export class Amex extends BrowserBank {
     await next.click({ signal: this.signal });
   }
 
-  // Continuing with "trust this device" unchecked goes straight back to sign-in, without enrolling.
-  private async declineTrust() {
+  // Continues with "trust this device" ticked, so later syncs from this profile skip the code.
+  private async trustDevice() {
     const what = "trust device form";
     const form = await this.expectControl(moduleForm(this.page, "trust"), what);
     await this.expectControl(
@@ -308,8 +326,15 @@ export class Amex extends BrowserBank {
       visible(form.locator('#trustDevice[type="checkbox"]')),
       what,
     );
-    await this.expectControl(visible(form.locator("#device-name-input")), what);
-    if (await trust.isChecked()) actionRequiredAtBank("amex");
+    const deviceName = await this.expectControl(
+      visible(form.locator("#device-name-input")),
+      what,
+    );
+    // Its label sits over the checkbox, as with the code method radios.
+    await trust.check({ signal: this.signal, force: true });
+    if (!(await deviceName.inputValue())) {
+      await deviceName.fill("Bank Import", { signal: this.signal });
+    }
     const next = await this.expectControl(
       form.getByRole("button", { name: "Continue", exact: true }),
       what,
@@ -452,36 +477,48 @@ async function checkLogin(response: Response) {
       typeof body === "object" && body
         ? Object.keys(body).join(",")
         : typeof body;
-    throw new ConnectionError(
-      "unavailable",
-      "American Express sign-in returned an unrecognised response " +
-        `(status ${response.status()}, keys ${keys}).`,
-    );
+    throw new ConnectionError("unavailable", failures.unexpectedReply, {
+      detail: `sign-in reply: HTTP ${response.status()}, keys ${keys}`,
+    });
   }
-  if ("errorCode" in result.data) checkLoginCode(result.data.errorCode);
+  if ("errorCode" in result.data) {
+    // The reply's field names and its own message text; it names no account or login.
+    const reply = body as Record<string, unknown>;
+    console.error(
+      JSON.stringify({
+        event: "amex_login_refused",
+        errorCode: result.data.errorCode,
+        keys: Object.keys(reply),
+        message:
+          typeof reply.errorMessage === "string"
+            ? reply.errorMessage.slice(0, 300)
+            : typeof reply.message === "string"
+              ? reply.message.slice(0, 300)
+              : null,
+      }),
+    );
+    checkLoginCode(result.data.errorCode);
+  }
 }
 
 // Throws the error a sign-in errorCode means. LGON013 asks for the verification code
 // that follows; captcha codes mean a browser check this importer can't pass.
 export function checkLoginCode(errorCode: string) {
   if (/captcha/i.test(errorCode)) {
-    throw new ConnectionError(
-      "blocked",
-      "American Express requires a browser security check.",
-    );
+    throw new ConnectionError("blocked", failures.securityCheck, {
+      detail: errorCode,
+    });
   }
   if (errorCode === "LGON013") return;
   if (errorCode === "LGON001") {
-    throw new ConnectionError(
-      "credentials",
-      "American Express declined the current User ID or password.",
-    );
+    throw new ConnectionError("credentials", failures.loginRejected, {
+      detail: errorCode,
+    });
   }
-  if (errorCode === "LGON005") actionRequiredAtBank("amex");
-  throw new ConnectionError(
-    "unavailable",
-    `American Express sign-in failed with ${errorCode}.`,
-  );
+  if (errorCode === "LGON005") actionRequiredAtBank();
+  throw new ConnectionError("unavailable", failures.unexpectedReply, {
+    detail: "sign-in " + errorCode,
+  });
 }
 
 // The cards listed in the dashboard's embedded state. Unreadable state is an unexpected page.
@@ -490,7 +527,7 @@ export function dashboardCards(html: string) {
   try {
     state = initialState(html);
   } catch {
-    unexpectedPage("amex");
+    unexpectedPage();
   }
   const products = Object.values(
     parse(discovery, state).modules["axp-myca-root"].resources.memberProductsV2
@@ -581,15 +618,24 @@ export function cardActivity(
   }
   for (const [index, page] of pages.entries()) {
     const { member, activityData } = page;
-    if (
-      member.accountKey !== card.account_key ||
-      member.accountToken !== card.account_token ||
-      member.startDateForSearch > start ||
-      activityData.pagination.offset !== index * pageSize + 1 ||
-      activityData.totalTransactionCount !== total ||
-      pageRows[index]?.length !== Math.min(pageSize, total - index * pageSize)
-    ) {
-      incomplete("Unexpected Amex activity window or identity");
+    const checks = {
+      // The account key is the card's identity. Its token is not: the activity reply
+      // carries a different token for the same card.
+      accountKey: member.accountKey === card.account_key,
+      startDate: member.startDateForSearch <= start,
+      offset: activityData.pagination.offset === index * pageSize + 1,
+      total: activityData.totalTransactionCount === total,
+      rows:
+        pageRows[index]?.length === Math.min(pageSize, total - index * pageSize),
+    };
+    const failed = Object.entries(checks).filter(([, ok]) => !ok);
+    if (failed.length) {
+      // Names the checks that failed, never their values.
+      incomplete(
+        `Unexpected Amex activity window or identity (page ${index + 1}: ` +
+          failed.map(([name]) => name).join(", ") +
+          ")",
+      );
     }
   }
   const transactions = rows.map((row) => {

@@ -1,5 +1,6 @@
 // NBDB (National Bank Direct Brokerage): signs in on client.bnc.ca and reads each account's Canadian-dollar total.
-import type { Locator, Page, Request, Response } from "playwright";
+import { failures } from "../../shared/messages.ts";
+import type { Locator, Page, Request, Response } from "playwright-core";
 import type { BalancesSyncResult } from "../../shared/sync-result.ts";
 import { parse } from "../Bank.ts";
 import { BrowserBank, type Endpoint } from "../BrowserBank.ts";
@@ -20,17 +21,15 @@ export class NBDB extends BrowserBank {
 
   // Okta error codes in a sign-in reply.
   protected readonly signInErrors = {
-    E0000004: new ConnectionError(
-      "credentials",
-      "NBDB did not accept the saved username or password.",
-    ),
+    E0000004: new ConnectionError("credentials", failures.loginRejected, {
+      detail: "E0000004",
+    }),
   };
   // Okta error codes in a verification reply.
   protected readonly verificationErrors = {
-    E0000068: new ConnectionError(
-      "unavailable",
-      "NBDB verification failed: rejected the code.",
-    ),
+    E0000068: new ConnectionError("unavailable", failures.codeRejected, {
+      detail: "E0000068",
+    }),
   };
 
   protected isTrusted(url: URL) {
@@ -63,49 +62,45 @@ export class NBDB extends BrowserBank {
 
   // NBDB leaving its own sites is treated as the bank being unavailable.
   protected override leftSite() {
-    return new ConnectionError(
-      "unavailable",
-      "NBDB left the expected sign-in or portfolio site.",
-    );
+    return new ConnectionError("unavailable", failures.unknownPage, {
+      detail: "left the sign-in or portfolio site",
+    });
   }
 
-  // NBDB asks about optional tracking at any time; Playwright refuses it whenever it covers an action.
+  // NBDB asks about optional tracking at any time, and the dialog covers the sign-in form.
   protected override async prepareTab() {
-    await this.page.addLocatorHandler(privacyDialog(this.page), (dialog) =>
+    this.closeOnSight(privacyDialog(this.page), (dialog) =>
       this.declineTracking(dialog),
     );
   }
 
-  protected override async cleanUpTab() {
-    await this.page.removeLocatorHandler(privacyDialog(this.page));
-  }
-
+  // The first dialog offers only Accept and Personalize; "Refuse all" is in the preferences
+  // dialog that Personalize opens, and closes both.
   private async declineTracking(dialog: Locator) {
+    const page = this.page;
     try {
-      await dialog
+      const personalize = dialog.getByRole("button", {
+        name: "Personalize your preferences",
+        exact: true,
+      });
+      if (await personalize.count()) {
+        await personalize.click({ signal: this.signal });
+      }
+      await page
+        .getByRole("dialog", { name: "Respecting your privacy", exact: true })
         .getByRole("button", { name: "Refuse all", exact: true })
         .click({ signal: this.signal });
-      await dialog.waitFor({ state: "hidden", signal: this.signal });
+      await dialog.waitFor({
+        state: "hidden",
+        signal: this.signal,
+        timeout: 15_000,
+      });
     } catch {
-      // A handler cannot throw into the sync, so fail it if the dialog is still up.
+      // This runs beside the sync and cannot throw into it, so fail it if the dialog is still up.
       this.failOnSight(
         dialog,
-        new ConnectionError("unavailable", "NBDB could not decline optional tracking."),
+        new ConnectionError("unavailable", failures.step("decline optional tracking")),
       );
-    }
-  }
-
-  // A kept tab still holds the bank's session in page memory, so it is refreshed, not reloaded.
-  protected override async openHome() {
-    const refresh = refreshControl(this.page);
-    if (this.page.url() !== this.home || !(await refresh.count())) {
-      return super.openHome();
-    }
-    // Dispatching the click refreshes without dismissing a covering message.
-    if (await postMessageOverlay(this.page)) {
-      await refresh.dispatchEvent("click", {}, { signal: this.signal });
-    } else {
-      await refresh.click({ signal: this.signal });
     }
   }
 
@@ -113,14 +108,11 @@ export class NBDB extends BrowserBank {
   protected async login() {
     this.failOnSight(
       this.page.locator("app-validation-code-expiry-dialog"),
-      new ConnectionError("expired", "NBDB says the verification code expired."),
+      new ConnectionError("expired", failures.codeExpired),
     );
     this.failOnSight(
       this.page.locator("app-account-locked, app-temp-iam-password-component"),
-      new ConnectionError(
-        "blocked",
-        "NBDB requires owner action before sign-in can continue.",
-      ),
+      new ConnectionError("blocked", failures.actionAtBank),
     );
     const login = passwordField(this.page);
     const methods = methodChoice(this.page);
@@ -132,7 +124,9 @@ export class NBDB extends BrowserBank {
     ).catch((error: unknown) => {
       // A rejected saved session falls through to the sign-in form; it is fatal only if none appears.
       if (this.recorded(isRejectedSession)) {
-        throw new ConnectionError("expired", "NBDB could not restore this session.");
+        throw new ConnectionError("expired", failures.sessionExpired, {
+          detail: "session could not be restored",
+        });
       }
       throw error;
     });
@@ -165,7 +159,9 @@ export class NBDB extends BrowserBank {
     // The button may stay disabled until the form is filled, so it only has to be there.
     const submit = form.getByRole("button", { name: "Sign in", exact: true });
     if ((await submit.count()) !== 1) {
-      throw new ConnectionError("blocked", "NBDB changed its " + what + ".");
+      throw new ConnectionError("blocked", failures.pageChanged, {
+        detail: "changed: " + what,
+      });
     }
     this.stage("username");
     const userId = form
@@ -175,10 +171,9 @@ export class NBDB extends BrowserBank {
       await this.expectControl(userId, "User ID field", { editable: true });
       await userId.fill(username, { signal: this.signal });
       if ((await userId.inputValue()) !== username) {
-        throw new ConnectionError(
-          "blocked",
-          "NBDB could not retain the expected User ID.",
-        );
+        throw new ConnectionError("blocked", failures.pageChanged, {
+          detail: "User ID field did not keep its value",
+        });
       }
     } else {
       // NBDB remembers the User ID; sign in only if it is the saved one.
@@ -189,10 +184,9 @@ export class NBDB extends BrowserBank {
         (await remembered.count()) !== 1 ||
         (await remembered.innerText()).trim() !== username
       ) {
-        throw new ConnectionError(
-          "blocked",
-          "The remembered NBDB identity could not be matched to your saved User ID.",
-        );
+        throw new ConnectionError("blocked", failures.actionAtBank, {
+          detail: "remembered identity does not match the saved User ID",
+        });
       }
     }
     this.stage("password");
@@ -207,16 +201,14 @@ export class NBDB extends BrowserBank {
     );
     if ("errorCode" in reply) {
       this.checkAuth(reply.errorCode, this.signInErrors);
-      throw new ConnectionError(
-        "unavailable",
-        `NBDB sign-in failed with ${reply.errorCode}.`,
-      );
+      throw new ConnectionError("unavailable", failures.unexpectedReply, {
+        detail: "sign-in " + reply.errorCode,
+      });
     }
     if (reply.status !== "MFA_REQUIRED" && reply.status !== "SUCCESS") {
-      throw new ConnectionError(
-        "unavailable",
-        `NBDB sign-in returned status ${reply.status}.`,
-      );
+      throw new ConnectionError("unavailable", failures.unexpectedReply, {
+        detail: "sign-in status " + reply.status,
+      });
     }
     return since;
   }
@@ -228,13 +220,13 @@ export class NBDB extends BrowserBank {
       Email: choice
         .locator('[data-test="choose-factor-type-email"]')
         .filter({ visible: true }),
-      Text: choice
+      "Text message": choice
         .locator('[data-test="choose-factor-type-sms"]')
         .filter({ visible: true }),
     };
     const offered: (keyof typeof options)[] = [];
     if (await this.isUsable(options.Email)) offered.push("Email");
-    if (await this.isUsable(options.Text)) offered.push("Text");
+    if (await this.isUsable(options["Text message"])) offered.push("Text message");
     const method = await this.chooseMfaMethod(offered);
     this.stage("delivery");
     await options[method].click({ signal: this.signal });
@@ -258,15 +250,16 @@ export class NBDB extends BrowserBank {
       'button[data-test="validation-code-submit-button"][type="submit"]',
     );
     if ((await submit.count()) !== 1) {
-      throw new ConnectionError("blocked", "NBDB changed its " + what + ".");
+      throw new ConnectionError("blocked", failures.pageChanged, {
+        detail: "changed: " + what,
+      });
     }
     const code = await this.askMfaCode(method, await codeLength(field));
     await field.fill(code, { signal: this.signal });
     if ((await field.inputValue()) !== code) {
-      throw new ConnectionError(
-        "unavailable",
-        "NBDB could not retain the complete verification code.",
-      );
+      throw new ConnectionError("unavailable", failures.pageChanged, {
+        detail: "code field did not keep the full code",
+      });
     }
     this.stage("verification");
     const since = this.mark();
@@ -275,16 +268,14 @@ export class NBDB extends BrowserBank {
     if (verified.status() >= 400) {
       const reply = await oktaReply(verified, "verification");
       if ("status" in reply) {
-        throw new ConnectionError(
-          "unavailable",
-          `NBDB verification returned status ${reply.status}.`,
-        );
+        throw new ConnectionError("unavailable", failures.unexpectedReply, {
+          detail: "verification status " + reply.status,
+        });
       }
       this.checkAuth(reply.errorCode, this.verificationErrors);
-      throw new ConnectionError(
-        "unavailable",
-        `NBDB verification failed: ${reply.errorCode}.`,
-      );
+      throw new ConnectionError("unavailable", failures.unexpectedReply, {
+        detail: "verification " + reply.errorCode,
+      });
     }
     return this.waitForResponse(isPortfolioReply, { since });
   }
@@ -296,27 +287,6 @@ export class NBDB extends BrowserBank {
     );
     this.connected();
     return result;
-  }
-
-  // NBDB's wealth bearer lives in the page's memory. Keeping the signed-in tab open leaves
-  // the bank's own renewal and expiry behavior authoritative.
-  protected override async keepTab(signal: AbortSignal) {
-    const page = this.page;
-    if (
-      URL.parse(page.url())?.origin !== site ||
-      page.context().pages().length !== 1
-    ) {
-      throw new Error("NBDB did not retain one trusted bank tab");
-    }
-    const refresh = refreshControl(page);
-    if ((await refresh.count()) !== 1) {
-      throw new Error("NBDB did not retain one portfolio refresh control");
-    }
-    if (!(await postMessageOverlay(page))) {
-      await refresh.click({ trial: true, timeout: 15_000, signal });
-    }
-    signal.throwIfAborted();
-    if (page.isClosed()) throw new Error("NBDB bank tab closed");
   }
 }
 
@@ -367,40 +337,25 @@ function isPortfolioReply(response: Response) {
 async function oktaReply(response: Response, step: string) {
   const result = oktaResult.safeParse(await response.json().catch(() => undefined));
   if (!result.success) {
-    throw new ConnectionError(
-      "unavailable",
-      `NBDB ${step} returned an unexpected response (HTTP ${response.status()}).`,
-    );
+    throw new ConnectionError("unavailable", failures.unexpectedReply, {
+      detail: `${step} reply: HTTP ${response.status()}`,
+    });
   }
   return result.data;
 }
 
+// The consent dialog, or the preferences dialog it opens; both carry this heading.
 function privacyDialog(page: Page) {
-  return page.getByRole("dialog").filter({
-    has: page.getByRole("heading", {
-      name: "Respecting your privacy",
-      exact: true,
-    }),
-    visible: true,
-  });
-}
-
-// Closing this message marks it read on the server, so a read-only import leaves it alone.
-async function postMessageOverlay(page: Page) {
-  const dialogs = page.getByRole("dialog").filter({ visible: true });
-  return (
-    (await dialogs.count()) === 1 &&
-    (await dialogs
-      .locator("app-post-message app-modal")
-      .filter({ visible: true })
-      .count()) === 1
-  );
-}
-
-function refreshControl(page: Page) {
   return page
-    .locator('app-refresh a[aria-label="Refresh"]')
-    .filter({ visible: true });
+    .getByRole("dialog")
+    .filter({
+      has: page.getByRole("heading", {
+        name: "Respecting your privacy",
+        exact: true,
+      }),
+      visible: true,
+    })
+    .first();
 }
 
 function signInScreen(page: Page) {
@@ -444,10 +399,9 @@ function codeField(page: Page) {
 async function codeLength(field: Locator) {
   const length = codeLengthOf(await field.getAttribute("maxlength"));
   if (length === undefined) {
-    throw new ConnectionError(
-      "unavailable",
-      "NBDB did not disclose a supported verification code length.",
-    );
+    throw new ConnectionError("unavailable", failures.pageChanged, {
+      detail: "no supported code length",
+    });
   }
   return length;
 }

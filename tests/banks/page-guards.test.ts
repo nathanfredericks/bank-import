@@ -3,9 +3,10 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import type { Locator, Page, Request, Response } from "playwright";
-import { BrowserBank } from "../../src/banks/BrowserBank.ts";
+import type { Locator, Page, Request, Response } from "playwright-core";
+import { BrowserBank, hideFieldValues } from "../../src/banks/BrowserBank.ts";
 import { ConnectionError } from "../../src/banks/connection-errors.ts";
+import { failures } from "../../src/shared/messages.ts";
 import { codeLengthOf, NBDB } from "../../src/banks/nbdb/NBDB.ts";
 import type { SyncResult } from "../../src/shared/sync-result.ts";
 import { silentFlow } from "../helpers/banks.ts";
@@ -46,6 +47,8 @@ function fakeRequest(url: string, method: string) {
     url: () => url,
     method: () => method,
     isNavigationRequest: () => false,
+    resourceType: () => "fetch",
+    failure: () => ({ errorText: "net::ERR_CONNECTION_RESET" }),
   } as unknown as Request;
 }
 
@@ -248,11 +251,57 @@ test("expectControl fails as blocked when the control changed", async () => {
       (error: unknown) =>
         error instanceof ConnectionError &&
         error.reason === "blocked" &&
-        error.message === "Rogers Bank changed its sign-in form.",
+        error.message === failures.pageChanged &&
+        error.detail === "changed: sign-in form",
     );
   }
   await assert.rejects(
     bank.expect(fakeControl({ editable: false }), true),
     (error: unknown) => error instanceof ConnectionError && error.reason === "blocked",
+  );
+});
+
+test("a bank's own refusal is logged with its stage, and the failed request is named without its address", (t) => {
+  const logged: string[] = [];
+  t.mock.method(console, "error", (line: string) => logged.push(line));
+  const bank = new TestBank(silentFlow(), []);
+  bank.watchFailures = true;
+  const page = new FakePage();
+  guard(bank, page);
+  page.fail("https://bank.test/secret-path", "POST");
+  const inside = bank as unknown as { failure(error: unknown): unknown };
+  const failure = inside.failure(new ConnectionError("blocked", "No."));
+  assert.ok(failure instanceof ConnectionError);
+  const line = JSON.parse(logged.at(-1)!);
+  assert.equal(line.event, "bank_reader_step_failed");
+  assert.equal(line.stage, "entry");
+  assert.equal(line.reason, "unavailable");
+  assert.deepEqual(line.failedRequest, {
+    type: "fetch",
+    method: "POST",
+    error: "net::ERR_CONNECTION_RESET",
+  });
+  assert.ok(!logged.at(-1)!.includes("secret-path"));
+});
+
+test("the failure capture's accessibility tree leaves out typed field values", () => {
+  const tree = [
+    '- heading "Log In" [level=1]',
+    '- textbox "User ID": someone',
+    '  - textbox "Password": hunter2: with colon',
+    '- searchbox "Search"',
+    '- combobox "Timeframe Last 30 Days": Last 30 Days',
+    "- text: Remember Me",
+  ].join("\n");
+  assert.equal(
+    hideFieldValues(tree),
+    [
+      '- heading "Log In" [level=1]',
+      '- textbox "User ID"',
+      '  - textbox "Password"',
+      '- searchbox "Search"',
+      '- combobox "Timeframe Last 30 Days"',
+      "- text: Remember Me",
+    ].join("\n"),
   );
 });

@@ -11,8 +11,9 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1176.0",
+    "cloakbrowser": "0.8.0",
     "mailparser": "3.15.0",
-    "playwright": "npm:rebrowser-playwright@1.64.102",
+    "playwright-core": "1.65.2",
     "transit-js": "0.8.874",
     "uuid": "13.0.2",
     "ws": "8.23.0",

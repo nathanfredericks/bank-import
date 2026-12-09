@@ -1,9 +1,7 @@
 name: bank-import
-x-chrome: &chrome
-  BROWSER_EXECUTABLE_PATH: /usr/bin/google-chrome-stable
-  BROWSER_IGNORE_DEFAULT_ARGS: --enable-unsafe-swiftshader
-  BROWSER_LAUNCH_ARGS: --use-gl=angle,--use-angle=gl
-  REBROWSER_PATCHES_RUNTIME_FIX_MODE: addBinding
+# Every browser bank runs CloakBrowser and waits its turn for the licence's one seat.
+x-browser: &browser
+  BROWSER_SEAT_FILE: /run/bank-import/browser-seat/lock
 x-service: &service
   image: ${BANK_IMPORT_IMAGE:-bank-import:local}
   init: true
@@ -22,7 +20,6 @@ services:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/owner.env
         format: raw
     volumes:
-      - purchase-status:/run/bank-import/mail-status:ro
       - owner-state:/state
       - ipc-bmo:/run/bank-import/bmo:ro
       - ipc-rogers-bank:/run/bank-import/rogers-bank:ro
@@ -38,7 +35,7 @@ services:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/bmo.env
         format: raw
     environment:
-      <<: [*env, *chrome]
+      <<: [*env, *browser]
       BANK_ID: bmo
       PROFILE_DIR: /state/profile
       BROWSER_PROXY_SERVER: "${BMO_BROWSER_PROXY_SERVER:-}"
@@ -46,6 +43,7 @@ services:
       - bmo-state:/state
       - ipc-bmo:/run/bank-import/bmo
       - ipc-writer-bmo:/run/bank-import/writer-bmo:ro
+      - browser-seat:/run/bank-import/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
     labels:
@@ -61,18 +59,19 @@ services:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/rogers-bank.env
         format: raw
     environment:
-      <<: *env
+      <<: [*env, *browser]
       BANK_ID: rogers-bank
       PROFILE_DIR: /state/profile
     volumes:
       - rogers-bank-state:/state
       - ipc-rogers-bank:/run/bank-import/rogers-bank
       - ipc-writer-rogers-bank:/run/bank-import/writer-rogers-bank:ro
+      - browser-seat:/run/bank-import/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
     labels:
       ofelia.enabled: "${SCHEDULES_ENABLED:-false}"
-      ofelia.job-exec.bank-import-rogers-bank.schedule: "0 0 */4 * * *"
+      ofelia.job-exec.bank-import-rogers-bank.schedule: "0 5 */4 * * *"
       ofelia.job-exec.bank-import-rogers-bank.command: node src/sync/scheduled-sync.ts rogers-bank
       ofelia.job-exec.bank-import-rogers-bank.user: node
       ofelia.job-exec.bank-import-rogers-bank.no-overlap: "true"
@@ -83,7 +82,7 @@ services:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/eq-bank.env
         format: raw
     environment:
-      <<: [*env, *chrome]
+      <<: [*env, *browser]
       BANK_ID: eq-bank
       PROFILE_DIR: /state/profile
       BROWSER_PROXY_SERVER: "${EQ_BROWSER_PROXY_SERVER:-}"
@@ -91,6 +90,7 @@ services:
       - eq-bank-state:/state
       - ipc-eq-bank:/run/bank-import/eq-bank
       - ipc-writer-eq-bank:/run/bank-import/writer-eq-bank:ro
+      - browser-seat:/run/bank-import/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
   tangerine:
@@ -101,7 +101,7 @@ services:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/tangerine.env
         format: raw
     environment:
-      <<: [*env, *chrome]
+      <<: [*env, *browser]
       BANK_ID: tangerine
       PROFILE_DIR: /state/profile
       BROWSER_PROXY_SERVER: "${TANGERINE_BROWSER_PROXY_SERVER:-}"
@@ -109,6 +109,7 @@ services:
       - tangerine-state:/state
       - ipc-tangerine:/run/bank-import/tangerine
       - ipc-writer-tangerine:/run/bank-import/writer-tangerine:ro
+      - browser-seat:/run/bank-import/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
   amex:
@@ -119,7 +120,7 @@ services:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/amex.env
         format: raw
     environment:
-      <<: [*env, *chrome]
+      <<: [*env, *browser]
       BANK_ID: amex
       PROFILE_DIR: /state/profile
       BROWSER_PROXY_SERVER: "${AMEX_BROWSER_PROXY_SERVER:-}"
@@ -127,6 +128,7 @@ services:
       - amex-state:/state
       - ipc-amex:/run/bank-import/amex
       - ipc-writer-amex:/run/bank-import/writer-amex:ro
+      - browser-seat:/run/bank-import/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
   nbdb:
@@ -136,7 +138,7 @@ services:
       - path: ${BANK_SECRET_DIR:-/srv/compose/secrets/bank-import}/nbdb.env
         format: raw
     environment:
-      <<: [*env, *chrome]
+      <<: [*env, *browser]
       BANK_ID: nbdb
       PROFILE_DIR: /state/profile
       BROWSER_PROXY_SERVER: "${NBDB_BROWSER_PROXY_SERVER:-}"
@@ -144,6 +146,7 @@ services:
       - nbdb-state:/state
       - ipc-nbdb:/run/bank-import/nbdb
       - ipc-writer-nbdb:/run/bank-import/writer-nbdb:ro
+      - browser-seat:/run/bank-import/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
     labels:
@@ -202,11 +205,10 @@ services:
       <<: *env
       MAIL_CONSUMPTION_ENABLED: "${MAIL_CONSUMPTION_ENABLED:-false}"
     volumes:
-      - purchase-status:/run/bank-import/mail-status
       - mail-state:/state
       - ipc-writer-purchase:/run/bank-import/writer-purchase:ro
 volumes:
-  purchase-status: {}
+  browser-seat: {}
   owner-state: {}
   writer-state: {}
   mail-state: {}

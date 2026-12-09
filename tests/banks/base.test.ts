@@ -1,7 +1,7 @@
 // Unit tests for the bank base classes: matchAccounts, waitForScreen and lossless JSON.
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Locator, Page, Response } from "playwright";
+import type { Locator, Page, Response } from "playwright-core";
 import { accountId, matchAccounts } from "../../src/banks/Bank.ts";
 import { BrowserBank } from "../../src/banks/BrowserBank.ts";
 import { ConnectionError } from "../../src/banks/connection-errors.ts";

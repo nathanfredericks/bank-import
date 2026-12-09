@@ -1,10 +1,13 @@
-// Base class for banks read through their website: open the tab, login(), readAccounts(), keep the tab.
+// Base class for banks read through their website: open the browser, login(), readAccounts(), close it.
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { Frame, Locator, Page, Request, Response } from "playwright";
-import { bankLabels } from "../shared/banks.ts";
+import type { Frame, Locator, Page, Request, Response } from "playwright-core";
+import { failures, type ProgressStep } from "../shared/messages.ts";
 import type { SyncResult } from "../shared/sync-result.ts";
 import { Bank } from "./Bank.ts";
-import { openTab, parkOnBlankPage, type Tab } from "./browser.ts";
+import { licenseFailure, openTab } from "./browser.ts";
+import { screenHub } from "./screen-feed.ts";
 import {
   checkStatus,
   ConnectionError,
@@ -26,39 +29,39 @@ type Match = (response: Response) => boolean;
 // anchor frame is on every page and is ignored.
 export const captchaChallenge = 'iframe[src*="/recaptcha/"][src*="bframe"]';
 
-// Each stage names what the bank could not do when a sync fails there.
+// Each stage names what couldn't be done when a sync fails there ("Couldn't … at BMO").
 const stages = {
-  entry: "find the banking page",
-  navigation: "open the banking page",
-  discovery: "find the sign-in form or an authenticated account summary",
+  entry: "open the website",
+  navigation: "open the website",
+  discovery: "find the sign-in page",
   username: "enter the saved username",
   password: "enter the saved password",
   submit: "submit the sign-in form",
-  authentication: "confirm the sign-in request",
-  methods: "identify the available verification methods",
-  notice: "read the verification notice",
-  delivery: "request the selected verification code",
-  code: "find the verification code field",
-  verification: "confirm the verification code",
-  accounts: "read the account summary",
-  history: "read account activity",
+  authentication: "finish signing in",
+  methods: "find the ways to get a code",
+  notice: "read the code notice",
+  delivery: "send your code",
+  code: "find the code field",
+  verification: "check your code",
+  accounts: "read your accounts",
+  history: "read your transactions",
 } as const;
 type Stage = keyof typeof stages;
 
-const progressText: Partial<Record<Stage, (bank: string) => string>> = {
-  navigation: (bank) => "Opening " + bank,
-  discovery: () => "Checking your saved connection",
-  submit: () => "Submitting your saved login",
-  authentication: (bank) => "Waiting for " + bank + " to confirm sign-in",
-  methods: () => "Checking verification options",
-  delivery: () => "Requesting your code",
-  verification: (bank) => "Waiting for " + bank + " to verify the code",
-  accounts: () => "Checking your linked accounts",
-  history: () => "Reading account activity",
+// The progress step each stage shows; stages without one keep the step before them.
+const stageSteps: Partial<Record<Stage, ProgressStep>> = {
+  navigation: "opening",
+  discovery: "signingIn",
+  delivery: "sendingCode",
+  verification: "checkingCode",
+  accounts: "readingAccounts",
+  history: "readingTransactions",
 };
 
 // Time a bank's app gets to restore a saved session before its login form is treated as real.
 const sessionRestoreWait = 3_000;
+
+const debugCapture = process.env.BANK_DEBUG_SCREENSHOT === "1";
 
 const username = process.env.BANK_USERNAME;
 const password = process.env.BANK_PASSWORD;
@@ -78,7 +81,16 @@ export abstract class BrowserBank extends Bank {
     method: "GET" | "POST" | "other";
     status: number | null;
   } | null = null;
+  // The request that failed the sync with no response, if any (never its address).
+  private failedRequest: {
+    type: string;
+    method: "GET" | "POST" | "other";
+    error: string | null;
+  } | null = null;
 
+  // With BANK_DEBUG_SCREENSHOT=1, every page request's method, address (no query), reply
+  // status and time since the tab opened.
+  private readonly requestLog: string[] = [];
   // The bank's own responses seen during this sync, in order.
   private readonly responses: Response[] = [];
   private readonly requests = new WeakSet<Request>();
@@ -118,15 +130,13 @@ export abstract class BrowserBank extends Bank {
   // page (no network) is unavailable; another site is blocked. NBDB overrides this.
   protected leftSite(url: URL) {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return new ConnectionError(
-        "unavailable",
-        bankLabels[this.bank] + " could not be reached.",
-      );
+      return new ConnectionError("unavailable", failures.unreachable, {
+        detail: "browser error page",
+      });
     }
-    return new ConnectionError(
-      "blocked",
-      "The bank opened an unrecognized sign-in page.",
-    );
+    return new ConnectionError("blocked", failures.unknownPage, {
+      detail: "left the trusted site",
+    });
   }
 
   // Aborts when the sync is canceled, times out, or a page guard fails.
@@ -134,42 +144,23 @@ export abstract class BrowserBank extends Bank {
     return this.syncSignal;
   }
 
+  // The browser closes after every sync; the saved profile keeps the bank's cookies.
   async sync(): Promise<SyncResult> {
-    const tab = await openTab(this.flow.signal);
+    const tab = await openTab(this.flow.signal, () =>
+      this.progress("waitingForBrowser"),
+    ).catch((error: unknown) => {
+      throw licenseFailure(error) ?? error;
+    });
     this.page = tab.page;
+    screenHub.attach(tab.display);
     try {
       const result = await this.signInAndRead();
       this.flow.signal.throwIfAborted();
-      try {
-        await this.keep(tab);
-      } catch {
-        this.flow.signal.throwIfAborted();
-        // A complete sync result is more important than keeping the warm tab.
-        console.error(
-          JSON.stringify({ event: "bank_browser_park_failed", bank: this.bank }),
-        );
-      }
       return result;
-    } catch (error) {
-      // After the bank accepted the login, keep the signed-in tab for the next try.
-      if (
-        this.isConnected &&
-        !this.flow.signal.aborted &&
-        error instanceof ConnectionError &&
-        (error.reason === "incomplete" || error.reason === "unavailable")
-      ) {
-        await this.keep(tab).catch(() => {});
-      }
-      throw error;
     } finally {
+      screenHub.detach();
       await tab.release();
     }
-  }
-
-  // Leaves the tab ready for the next sync, or throws when it cannot be kept.
-  // Runs after the sync, so it is given the sync's outer signal. NBDB overrides this.
-  protected async keepTab(signal: AbortSignal) {
-    await parkOnBlankPage(this.page, signal);
   }
 
   // Runs before the home page opens, e.g. to route requests or add locator handlers.
@@ -178,17 +169,11 @@ export abstract class BrowserBank extends Bank {
   // Runs when the sync ends, success or not, to undo prepareTab().
   protected async cleanUpTab() {}
 
-  private async keep(tab: Tab) {
-    await this.keepTab(this.flow.signal);
-    tab.keep();
-  }
-
   private async signInAndRead() {
     this.flow.signal.throwIfAborted();
     const stopWatching = this.watchPage();
     try {
       await this.prepareTab();
-      this.progress("Opening your bank in the saved browser.");
       this.stage("navigation");
       await this.openHome();
       this.stage("discovery");
@@ -199,7 +184,9 @@ export abstract class BrowserBank extends Bank {
       this.signal.throwIfAborted();
       return result;
     } catch (error) {
-      throw this.failure(error);
+      const failure = this.failure(error);
+      await this.saveScreenshot(error);
+      throw failure;
     } finally {
       stopWatching();
       this.finished.abort();
@@ -214,7 +201,7 @@ export abstract class BrowserBank extends Bank {
     return this.readAccounts(summary);
   }
 
-  // Opens the home page. NBDB overrides this to refresh a kept signed-in tab instead.
+  // Opens the home page.
   protected async openHome() {
     const response = await this.page.goto(this.home, {
       waitUntil: "domcontentloaded",
@@ -242,10 +229,21 @@ export abstract class BrowserBank extends Bank {
   // to a site isTrusted() rejects.
   private watchPage() {
     const page = this.page;
+    const started = Date.now();
+    const note = (request: Request, what: string) => {
+      if (!debugCapture || !["xhr", "fetch", "document"].includes(request.resourceType())) {
+        return;
+      }
+      const url = new URL(request.url());
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      this.requestLog.push(`+${seconds}s ${what} ${request.method()} ${url.origin}${url.pathname}`);
+    };
     const onRequest = (request: Request) => {
       this.requests.add(request);
+      note(request, "sent");
     };
     const onResponse = (response: Response) => {
+      note(response.request(), String(response.status()));
       if (!this.requests.has(response.request())) return;
       const document =
         response.request().isNavigationRequest() &&
@@ -275,18 +273,25 @@ export abstract class BrowserBank extends Bank {
       if (endpoint) this.responses.push(response);
     };
     const onRequestFailed = (request: Request) => {
+      note(request, "failed");
       if (this.requests.has(request) && this.failsOnRequestFailure(request)) {
+        const method = request.method();
+        this.failedRequest = {
+          type: request.resourceType(),
+          method: method === "POST" || method === "GET" ? method : "other",
+          error: request.failure()?.errorText ?? null,
+        };
         this.stopper.abort(
           new ConnectionError(
             "unavailable",
-            "A request to " + bankLabels[this.bank] + " did not complete.",
+            failures.requestFailed,
           ),
         );
       }
     };
     const onClose = () => {
       this.stopper.abort(
-        new ConnectionError("unavailable", "The bank browser page closed."),
+        new ConnectionError("unavailable", failures.browserClosed),
       );
     };
     const onNavigation = (frame: Frame) => {
@@ -308,40 +313,89 @@ export abstract class BrowserBank extends Bank {
     };
   }
 
-  // The error a failed sync reports. Logs only the stage and status codes: never
+  // The error a failed sync reports, logged with the stage and status codes. Never logs
   // Error objects, addresses, headers or bodies.
   private failure(error: unknown) {
     const cause: unknown = this.flow.signal.reason;
     const timedOut =
       cause instanceof ConnectionError && cause.reason === "expired";
-    if (this.flow.signal.aborted && timedOut) this.logFailure("AttemptTimeout");
-    if (this.signal.aborted) return this.signal.reason;
-    if (error instanceof ConnectionError) return error;
-    this.logFailure(errorKind(error));
-    return new ConnectionError(
-      "unavailable",
-      bankLabels[this.bank] + " could not " + stages[this.currentStage] + ".",
+    let kind = errorKind(error);
+    let failure: unknown;
+    if (this.flow.signal.aborted && timedOut) {
+      kind = "AttemptTimeout";
+      failure = cause;
+    } else if (this.signal.aborted) {
+      failure = this.signal.reason;
+      kind = "Stopped";
+    } else if (error instanceof ConnectionError) {
+      failure = error;
+      kind = "ConnectionError";
+    } else {
+      failure =
+        licenseFailure(error) ??
+        new ConnectionError(
+          "unavailable",
+          failures.step(stages[this.currentStage]),
+        );
+    }
+    this.logFailure(
+      kind,
+      failure instanceof ConnectionError ? failure.reason : undefined,
     );
+    return failure;
   }
 
-  private logFailure(errorKind: string) {
+  private logFailure(errorKind: string, reason?: string) {
     console.error(
       JSON.stringify({
         event: "bank_reader_step_failed",
         bank: this.bank,
         stage: this.currentStage,
         errorKind,
+        reason,
         documentStatus: this.documentStatus,
         lastResponse: this.lastResponse,
+        failedRequest: this.failedRequest,
       }),
     );
+  }
+
+  // With BANK_DEBUG_SCREENSHOT=1 (local debugging only), saves the page as it was when
+  // the sync failed to STATE_DIR/last-failure.png, its accessibility tree (the roles and
+  // names locators match) to last-failure.aria.txt and the page's requests to
+  // last-failure.requests.txt and the error's message (which can quote page text) to
+  // last-failure.error.txt, overwriting the last ones.
+  private async saveScreenshot(error: unknown) {
+    const folder = process.env.STATE_DIR;
+    if (!debugCapture || !folder) return;
+    const message = error instanceof Error ? error.message : String(error);
+    await writeFile(join(folder, "last-failure.error.txt"), message, {
+      mode: 0o600,
+    }).catch(() => {});
+    await writeFile(
+      join(folder, "last-failure.requests.txt"),
+      this.requestLog.join("\n"),
+      { mode: 0o600 },
+    ).catch(() => {});
+    await this.page
+      .screenshot({ path: join(folder, "last-failure.png"), timeout: 5_000 })
+      .catch(() => {});
+    await this.page
+      .locator("body")
+      .ariaSnapshot({ timeout: 5_000 })
+      .then((tree) =>
+        writeFile(join(folder, "last-failure.aria.txt"), hideFieldValues(tree), {
+          mode: 0o600,
+        }),
+      )
+      .catch(() => {});
   }
 
   // Marks where the sync is, for the progress line and the failure log.
   protected stage(name: Stage) {
     this.currentStage = name;
-    const text = progressText[name]?.(bankLabels[this.bank]);
-    if (text) this.progress(text);
+    const step = stageSteps[name];
+    if (step) this.progress(step);
   }
 
   // Waits until one of the screens is visible, or the summary response arrives, and
@@ -499,10 +553,9 @@ export abstract class BrowserBank extends Bank {
     { editable = false } = {},
   ) {
     if (!(await this.isUsable(control, { editable }))) {
-      throw new ConnectionError(
-        "blocked",
-        bankLabels[this.bank] + " changed its " + what + ".",
-      );
+      throw new ConnectionError("blocked", failures.pageChanged, {
+        detail: "changed: " + what,
+      });
     }
     return control;
   }
@@ -520,6 +573,23 @@ export abstract class BrowserBank extends Bank {
       );
   }
 
+  // Closes `overlay` with `close` each time it appears, until the sync ends. Used instead of
+  // Playwright's locator handlers, which stall every pending wait while they run.
+  protected closeOnSight(
+    overlay: Locator,
+    close: (overlay: Locator) => Promise<void>,
+  ) {
+    const signal = AbortSignal.any([this.signal, this.finished.signal]);
+    const watch = async () => {
+      while (!signal.aborted) {
+        await overlay.first().waitFor({ signal, timeout: 0 });
+        await close(overlay.first());
+        await overlay.first().waitFor({ state: "hidden", signal, timeout: 0 });
+      }
+    };
+    void watch().catch(() => {});
+  }
+
   // Fails the sync with `error` from a page event listener, the way the page guards do.
   protected stopWith(error: unknown) {
     this.stopper.abort(error);
@@ -528,13 +598,19 @@ export abstract class BrowserBank extends Bank {
   // The saved bank login from BANK_USERNAME and BANK_PASSWORD.
   protected credentials() {
     if (!username || !password) {
-      throw new ConnectionError(
-        "credentials",
-        "The saved bank login is missing.",
-      );
+      throw new ConnectionError("credentials", failures.loginMissing);
     }
     return { username, password };
   }
+}
+
+// An accessibility tree with what is typed in its fields removed: a sign-in form's
+// textbox carries the password as its value.
+export function hideFieldValues(tree: string) {
+  return tree.replace(
+    /^(\s*- (?:textbox|searchbox|spinbutton|combobox)\b[^\n]*?)(?::(?: .*)?)?$/gm,
+    (_line, control: string) => control,
+  );
 }
 
 function httpStatus(status: number) {

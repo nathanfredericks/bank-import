@@ -1,4 +1,4 @@
-// Tests for scanning the S3 mailbox: tags, handoff, Message-ID duplicates, retries and held issues.
+// Tests for scanning the S3 mailbox: tags, handoff, Message-ID duplicates, retries and held mail.
 import {
   GetObjectCommand,
   GetObjectTaggingCommand,
@@ -29,6 +29,10 @@ function setup(t: TestContext) {
   function state(key: string) {
     const tags = objects.get("incoming/" + key)?.tags;
     return tags?.find((tag) => tag.Key === "bank-bridge-purchase")?.Value;
+  }
+  function bankOf(key: string) {
+    const tags = objects.get("incoming/" + key)?.tags;
+    return tags?.find((tag) => tag.Key === "bank-bridge-purchase-bank")?.Value;
   }
   const s3 = new S3Client({ region: "us-east-1" });
   t.after(() => s3.destroy());
@@ -62,7 +66,7 @@ function setup(t: TestContext) {
   };
   const scanner = (postWith = post) =>
     inbox(config, s3, (mail) => readAlert(mail, config, model), postWith);
-  return { config, add, state, scan: scanner(), scanner, writes, objects };
+  return { config, add, state, bankOf, scan: scanner(), scanner, writes, objects };
 }
 
 test("BMO, Rogers and EQ alerts are posted once and tagged written", async (t) => {
@@ -76,9 +80,8 @@ test("BMO, Rogers and EQ alerts are posted once and tagged written", async (t) =
   add("0", fixture("bmo.eml"));
   add("1", fixture("rogers-bank.eml"));
   add("2", fixture("eq-bank.eml"));
-  const { counts, issues } = await scan();
+  const { counts } = await scan();
   assert.equal(counts.written, 3);
-  assert.deepEqual(issues, []);
   assert.deepEqual(
     writes.map((row) => [row.bank, row.accountId, row.amountMilliunits, row.merchant]),
     [
@@ -98,38 +101,37 @@ test("unknown, OTP and unverified mail is tagged ignored without asking the mode
   add("0", email({ sender: "stranger@bmo.com" }));
   add("1", email({ sender: "alert@eqbank.ca", subject: "EQ Bank One Time Passcode - 000000" }));
   add("2", email().replace(" dmarc=pass", " dmarc=fail"));
-  const { counts, issues } = await scan();
+  const { counts } = await scan();
   assert.equal(counts.ignored, 3);
-  assert.deepEqual(issues, []);
   assert.deepEqual(writes, []);
   assert.equal(state("0"), "ignored");
   assert.equal(requests.length, 0);
 });
 
-test("alerts that can't be read are held and reported by bank", async (t) => {
+test("alerts that can't be read are held and tagged by bank", async (t) => {
   fakeModel(t, answer("99.99"));
-  const { config, add, state, scan, writes } = setup(t);
+  const { config, add, state, bankOf, scan, writes } = setup(t);
   for (const route of config.email.slice(0, 2))
     config.email.push({ ...route, emailAddress: "alerts@bmo.com", emailSubject: "Purchase" });
   add("0", email()); // the model's amount isn't in the email
   add("1", email({ body: bmoBody.replace("4321", "9999") })); // no account
   add("2", email({ sender: "alert@eqbank.ca", subject: "Purchase made on your EQ Bank Card" }));
   add("3", email({ subject: "Purchase" }).replace("Message-ID: <one>\r\n", "")); // BMO or Rogers
-  const { counts, issues } = await scan();
+  const { counts } = await scan();
   assert.equal(counts.held, 4);
-  assert.deepEqual(issues, [{ bank: "bmo" }, { bank: "bmo" }, { bank: "eq-bank" }, { bank: "unknown" }]);
+  assert.deepEqual(["0", "1", "2", "3"].map(bankOf), ["bmo", "bmo", "eq-bank", "unknown"]);
   assert.equal(state("3"), "held");
   assert.deepEqual(writes, []);
 });
 
-test("mail from before the handoff is held without an issue or a model request", async (t) => {
+test("mail from before the handoff is held without a bank or a model request", async (t) => {
   const requests = fakeModel(t, answer("18.54"));
-  const { add, state, scan, writes } = setup(t);
+  const { add, state, bankOf, scan, writes } = setup(t);
   add("old-sent", email({ id: "a" }).replace("02:30:00", "01:00:00"));
   add("old-delivered", email({ id: "b" }), new Date("2026-11-09T02:00:00Z"));
-  const { counts, issues } = await scan();
+  const { counts } = await scan();
   assert.equal(counts.held, 2);
-  assert.deepEqual(issues, []);
+  assert.deepEqual(["old-sent", "old-delivered"].map(bankOf), [undefined, undefined]);
   assert.equal(state("old-sent"), "held");
   assert.equal(state("old-delivered"), "held");
   assert.deepEqual(writes, []);
@@ -172,7 +174,6 @@ test("a model outage leaves the mail untagged so the next scan retries it", asyn
   add("a", email());
   const first = await scan();
   assert.equal(first.counts.retried, 1);
-  assert.deepEqual(first.issues, []);
   assert.equal(state("a"), undefined);
   assert.equal((await scan()).counts.written, 1);
   assert.equal(state("a"), "written");
@@ -182,20 +183,17 @@ test("a model outage leaves the mail untagged so the next scan retries it", asyn
 
 test("held tags survive a restart and tagged mail is not read again", async (t) => {
   const requests = fakeModel(t, answer("99.99"));
-  const { add, state, objects, scan, scanner } = setup(t);
+  const { add, state, scan, scanner } = setup(t);
   add("a", email());
   await scan();
   assert.equal(state("a"), "held");
   const restarted = scanner(async () => {
     throw new Error("must not post");
   });
-  const { counts, issues } = await restarted();
-  assert.deepEqual(issues, [{ bank: "bmo" }]);
+  const { counts } = await restarted();
   assert.equal(
     Object.values(counts).reduce((sum, n) => sum + n, 0),
     0,
   );
   assert.equal(requests.length, 1);
-  objects.clear();
-  assert.deepEqual((await restarted()).issues, []);
 });

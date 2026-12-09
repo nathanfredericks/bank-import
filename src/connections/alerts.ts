@@ -1,4 +1,5 @@
 // Pushover notices when a connection needs attention on the connections page: a code during a scheduled sync, or a login problem.
+import { alerts, fillBank } from "../shared/messages.ts";
 import { z } from "zod";
 import { bankIds, bankLabels, type BankId } from "../shared/banks.ts";
 import type { Status } from "../shared/connection-status.ts";
@@ -31,8 +32,8 @@ function issueFor(state: Status): Issue | undefined {
     (state.phase === "code" || state.phase === "choose")
   ) {
     return {
-      title: label + " needs verification",
-      message: "Verify your connection when you’re ready to import.",
+      title: fillBank(alerts.needsCodeTitle, label),
+      message: alerts.needsCode,
       urlTitle: "View connection",
     };
   }
@@ -41,7 +42,7 @@ function issueFor(state: Status): Issue | undefined {
     (state.problem === "credentials" || state.problem === "blocked")
   ) {
     return {
-      title: label + " imports are paused",
+      title: fillBank(alerts.pausedTitle, label),
       message: state.message,
       urlTitle: "View issue",
     };
@@ -97,14 +98,14 @@ export class ConnectionAlerts {
     const [only] = banks;
     if (banks.length === 1 && only) {
       const issue = this.issues[only] ?? {
-        title: bankLabels[only] + " needs attention",
-        message: "Check the connection.",
+        title: fillBank(alerts.attentionTitle, bankLabels[only]),
+        message: alerts.attention,
         urlTitle: "View connection",
       };
       return { ...issue, url: this.origin + "/#" + only };
     }
     return {
-      title: banks.length + " connections need attention",
+      title: alerts.manyTitle(banks.length),
       message: banks
         .map((bank) => this.issues[bank]?.title ?? bankLabels[bank])
         .join("\n"),

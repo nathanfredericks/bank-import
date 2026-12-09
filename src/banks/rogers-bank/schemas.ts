@@ -30,3 +30,18 @@ export const authBody = z.object({
   status: z.number().int(),
   errorCode: z.string().optional(),
 });
+
+// The send-code reply says whether Rogers sent the code.
+export const codeSentBody = z.object({
+  success: z.boolean(),
+  statusCode: z.union([z.number(), z.string()]),
+});
+
+// The check-code reply says whether the code was accepted.
+export const codeCheckedBody = z.object({
+  status: z.string(),
+  validateCodeResponse: z.object({
+    authenticated: z.boolean(),
+    errorFound: z.boolean(),
+  }),
+});

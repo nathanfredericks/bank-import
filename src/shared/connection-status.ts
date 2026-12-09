@@ -15,7 +15,8 @@ export type Problem = (typeof problems)[number];
 
 export type PhaseState =
   | { phase: "choose"; options: string[] }
-  | { phase: "code"; method: string }
+  // digits: the code's length when the bank gives it, so the page shows one box per digit.
+  | { phase: "code"; method: string; digits?: number }
   | {
       phase:
         | "idle"
@@ -38,7 +39,13 @@ export type Status = {
   preview?: boolean;
   problem?: Problem;
   retryAt?: number;
+  // Finished syncs in a row that needed a code. At codeStreakLimit the bank stops its
+  // schedule and imports only when the owner starts it, like EQ Bank (manualStart).
+  codeStreak?: number;
+  manualStart?: boolean;
 } & PhaseState;
+
+export const codeStreakLimit = 3;
 
 export type Command =
   | { type: "start" | "cancel"; attempt: string; revision: number }

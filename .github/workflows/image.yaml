@@ -1,0 +1,55 @@
+name: Build image
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci && npm run typecheck && npm test
+      - run: cd src/connections/web && npm ci && npm run typecheck && npm run build
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    env:
+      IMAGE: ghcr.io/nathanfredericks/bank-import
+      PUSH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: .
+          platforms: linux/arm64
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          secrets: |
+            "cloak_license=${{ secrets.CLOAKBROWSER_LICENSE_KEY }}"
+          provenance: true
+          cache-from: type=gha,scope=bank-import
+          cache-to: type=gha,mode=max,scope=bank-import
+      - name: Digest
+        if: env.PUSH == 'true'
+        run: echo "\`${IMAGE}:sha-${{ github.sha }}@${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"

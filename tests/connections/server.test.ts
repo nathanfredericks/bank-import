@@ -67,7 +67,14 @@ test("connections server", async (t) => {
   const syncSocket = join(runDir, "questrade", "service.sock");
   mkdirSync(dirname(syncSocket), { recursive: true });
   const sync = createServer();
-  const syncViewers = new WebSocketServer({ server: sync, path: "/status" });
+  const syncViewers = new WebSocketServer({ noServer: true });
+  // The live view's frame socket, like the sync server's /screen.
+  const screenViewers = new WebSocketServer({ noServer: true });
+  sync.on("upgrade", (req, net, head) => {
+    const target = req.url === "/status" ? syncViewers : req.url === "/screen" ? screenViewers : undefined;
+    if (!target) return net.destroy();
+    target.handleUpgrade(req, net, head, (ws) => target.emit("connection", ws));
+  });
   const questradeStatus = {
     bank: "questrade",
     attempt: "a1",
@@ -84,7 +91,7 @@ test("connections server", async (t) => {
   sync.listen(syncSocket);
   await once(sync, "listening");
   t.after(() => {
-    for (const ws of syncViewers.clients) ws.terminate();
+    for (const ws of [...syncViewers.clients, ...screenViewers.clients]) ws.terminate();
     sync.close();
   });
 
@@ -182,5 +189,38 @@ test("connections server", async (t) => {
     assert.equal(message, "Still here");
     assert.equal(service.child.exitCode, null);
     assert.match(service.output(), /Ignored an unreadable status from the questrade connection/);
+  });
+
+  await t.test("live view frames reach only the pages watching that bank, tagged with the bank", async () => {
+    const watcher = openPage();
+    const other = openPage();
+    t.after(() => (watcher.terminate(), other.terminate()));
+    await Promise.all([once(watcher, "message"), once(other, "message")]);
+    const otherFrames: Buffer[] = [];
+    other.on("message", (data: Buffer, isBinary: boolean) => isBinary && otherFrames.push(data));
+    const frames: Buffer[] = [];
+    watcher.on("message", (data: Buffer, isBinary: boolean) => isBinary && frames.push(data));
+    watcher.send(JSON.stringify({ watch: "questrade" }));
+    const [link] = (await once(screenViewers, "connection")) as [WebSocket];
+    // A page that just started watching waits for a key frame.
+    link.send(Buffer.of(0, 7, 7));
+    link.send(Buffer.of(1, 9, 9));
+    const until = Date.now() + 5_000;
+    while (!frames.length && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(frames.map((f) => [...f]), [[4, 1, 9, 9]]);
+    assert.equal(otherFrames.length, 0);
+    // Watching nothing closes the link to the sync.
+    watcher.send(JSON.stringify({ watch: null }));
+    await once(link, "close");
+  });
+
+  await t.test("a watch message for an unknown bank closes the page's connection", async () => {
+    const ws = openPage();
+    await once(ws, "message");
+    ws.send(JSON.stringify({ watch: "piggy-bank" }));
+    const [code] = (await once(ws, "close")) as [number];
+    assert.equal(code, 1008);
   });
 });

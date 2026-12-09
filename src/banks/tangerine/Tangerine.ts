@@ -1,5 +1,6 @@
 // Tangerine: signs in on tangerine.ca and reads every linked account's posted activity since TANGERINE_START_DATE.
-import type { Locator, Page, Request, Response } from "playwright";
+import { failures, prompts } from "../../shared/messages.ts";
+import type { Locator, Page, Request, Response } from "playwright-core";
 import type { z } from "zod";
 import {
   dateSetting,
@@ -29,7 +30,7 @@ const authPaths = ["cif", "password", "otp/verify", "poll"].map(
   (path) => authPrefix + path,
 );
 const loginPage = site + "/app/#/login/login-id?locale=en_CA";
-const approved = "I've approved in Tangerine app";
+const approved = prompts.approvedOption;
 // Amounts and ids arrive as JSON numbers; they are read as the bank wrote them.
 const lossless = ["amount", "originalAmount", "id"];
 
@@ -74,6 +75,16 @@ export class Tangerine extends BrowserBank {
     this.stopWatching = () => {
       this.page.off("response", onResponse);
     };
+    // The cookie banner covers the bottom of the Timeframe list; Close keeps only the
+    // required cookies.
+    const banner = this.page
+      .getByRole("region", { name: "Cookie banner", exact: true })
+      .getByRole("dialog", { name: "Privacy", exact: true });
+    this.closeOnSight(banner, (dialog) =>
+      dialog
+        .getByRole("button", { name: "Close", exact: true })
+        .click({ signal: this.signal }),
+    );
   }
 
   // Once sign-in starts, a sign-in, summary or activity request that gets no answer fails the sync.
@@ -125,7 +136,7 @@ export class Tangerine extends BrowserBank {
       restoreWait,
     });
     if (typeof found === "string" && !allowed.includes(found)) {
-      actionRequiredAtBank("tangerine");
+      actionRequiredAtBank();
     }
     return found;
   }
@@ -134,7 +145,7 @@ export class Tangerine extends BrowserBank {
     const page = this.page;
     const { username, password } = this.credentials();
     if (await visible(page.locator("#login-user-id-saved-ids")).count()) {
-      actionRequiredAtBank("tangerine");
+      actionRequiredAtBank();
     }
 
     this.stage("username");
@@ -173,11 +184,8 @@ export class Tangerine extends BrowserBank {
 
   private async awaitApproval(since: number) {
     this.stage("methods");
-    await this.chooseMfaMethod(
-      [approved],
-      "Approve this sign-in in your Tangerine app, then continue here.",
-    );
-    this.progress("Approve this sign-in in your Tangerine app.");
+    await this.chooseMfaMethod([approved], prompts.approveInApp);
+    this.progress("waitingForApproval");
     this.stage("verification");
     // The sync's own timer bounds the wait for the owner to approve.
     return this.waitForResponse(isSummary, { since, timeout: 0 });
@@ -186,13 +194,13 @@ export class Tangerine extends BrowserBank {
   private async enterCode() {
     const page = this.page;
     this.stage("code");
-    // Checking "remember this device" would register the importer's browser with the bank.
+    // "Remember this device" lets later syncs from this profile skip the code. It is
+    // ticked before the code is typed so the click does not blur the code field.
     const remember = visible(
       page.locator('tngx-login-otp input[type="checkbox"]'),
     );
-    if ((await remember.count()) !== 1 || (await remember.isChecked())) {
-      actionRequiredAtBank("tangerine");
-    }
+    if ((await remember.count()) !== 1) actionRequiredAtBank();
+    await remember.check({ signal: this.signal });
     const code = await this.askMfaCode("Text message", 6);
     await visible(page.locator("tngx-login-otp #login-otp-input")).fill(code, {
       signal: this.signal,
@@ -241,23 +249,22 @@ export class Tangerine extends BrowserBank {
     const signal = this.signal;
     this.stage("history");
     await visible(page.locator("#menu_transactionsPage")).click({ signal });
-    const filters = visible(
-      page.locator("#transactionFiltersMobile_showFilters"),
-    );
-    await filters.waitFor({ signal, timeout: 15_000 });
-    await filters.click({ signal });
-    const radio = (name: string) =>
-      visible(page.getByRole("radio", { name, exact: true }));
-    const allDates = radio("All Dates");
-    await allDates.waitFor({ signal });
-    if (await allDates.isChecked()) {
-      await radio("Last 30 Days").check({ signal });
+    // The desktop page's Timeframe filter is a combobox over a listbox of ranges.
+    const timeframe = visible(page.locator("#transactionFilters_dateSelect"));
+    await timeframe.waitFor({ signal, timeout: 15_000 });
+    const choose = async (name: string) => {
+      await timeframe.click({ signal });
+      await visible(
+        page
+          .getByRole("listbox", { name: "Timeframe", exact: true })
+          .getByRole("option", { name, exact: true }),
+      ).click({ signal });
+    };
+    if ((await timeframe.inputValue()).replace(/\s+/g, " ") === "All Dates") {
+      await choose("Last 30 Days");
     }
     const since = this.mark();
-    await allDates.check({ signal });
-    await visible(page.locator("#transactionFiltersMobile_done")).click({
-      signal,
-    });
+    await choose("All Dates");
     return since;
   }
 
@@ -344,7 +351,8 @@ function isActivityPage(
     from.slice(0, 10) <= window.start &&
     to !== null &&
     to.slice(0, 10) >= window.end &&
-    query.get("skip") === String(skip)
+    // The desktop page leaves skip out of the first page's request.
+    (query.get("skip") ?? "0") === String(skip)
   );
 }
 
@@ -362,10 +370,7 @@ async function checkSignInReply(response: Response) {
 }
 
 function securityCheck() {
-  return new ConnectionError(
-    "blocked",
-    "Tangerine requires a browser security check.",
-  );
+  return new ConnectionError("blocked", failures.securityCheck);
 }
 
 // Throws the error a sign-in step's errorCode means. A bad login is only reported as
@@ -373,15 +378,13 @@ function securityCheck() {
 export function checkSignInCode(errorCode: string, passwordStep: boolean): never {
   if (/captcha/i.test(errorCode)) throw securityCheck();
   if (passwordStep && errorCode === "INVALID_PERSONAL_CIF_OR_PASSWORD") {
-    throw new ConnectionError(
-      "credentials",
-      "Tangerine declined the saved login.",
-    );
+    throw new ConnectionError("credentials", failures.loginRejected, {
+      detail: errorCode,
+    });
   }
-  throw new ConnectionError(
-    "unavailable",
-    `Tangerine sign-in failed with ${errorCode}.`,
-  );
+  throw new ConnectionError("unavailable", failures.unexpectedReply, {
+    detail: "sign-in " + errorCode,
+  });
 }
 
 // The accounts in an account summary response.

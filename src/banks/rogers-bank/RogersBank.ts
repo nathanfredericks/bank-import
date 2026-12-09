@@ -1,5 +1,6 @@
 // Rogers Bank: signs in on selfserve.rogersbank.com and reads the card's last 10 days of posted activity.
-import type { Page, Response, Route } from "playwright";
+import { failures } from "../../shared/messages.ts";
+import type { Page, Response, Route } from "playwright-core";
 import { halifaxWindow } from "../../shared/dates.ts";
 import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
 import { occurrenceImportId, parse } from "../Bank.ts";
@@ -10,14 +11,19 @@ import {
   incomplete,
 } from "../connection-errors.ts";
 import { milliunits } from "../money.ts";
+import type { z } from "zod";
 import {
   activityResponse,
   authBody,
+  codeCheckedBody,
+  codeSentBody,
   detailResponse,
   isoDate,
 } from "./schemas.ts";
 
 const site = "https://selfserve.rogersbank.com";
+// The sign-in reply's status when the login was accepted but a code is needed.
+const twoFactorRequired = 412;
 const api = "https://selfserve.apis.rogersbank.com";
 
 // The signed-in page loads these two itself; either one proves the session is open.
@@ -54,10 +60,7 @@ export class RogersBank extends BrowserBank {
   protected async login() {
     this.failOnSight(
       this.page.locator(captchaChallenge),
-      new ConnectionError(
-        "blocked",
-        "Rogers Bank requires a browser security check.",
-      ),
+      new ConnectionError("blocked", failures.securityCheck),
     );
     const login = loginForm(this.page);
     const methods = methodForm(this.page);
@@ -96,7 +99,9 @@ export class RogersBank extends BrowserBank {
       .getByRole("button", { name: "Sign in", exact: true })
       .click({ signal: this.signal });
     this.stage("authentication");
-    await this.checkReply(await this.waitForResponse(isSignIn, { since }));
+    const reply = await this.waitForResponse(isSignIn, { since });
+    // 412 means Rogers wants a verification code for this browser; its dialog comes next.
+    if (reply.status() !== twoFactorRequired) await this.checkSignIn(reply);
     return since;
   }
 
@@ -117,7 +122,7 @@ export class RogersBank extends BrowserBank {
     await form
       .getByRole("button", { name: "Send code", exact: true })
       .click({ signal: this.signal });
-    await this.checkReply(await this.waitForResponse(isCodeSent, { since }));
+    await this.checkCodeSent(await this.waitForResponse(isCodeSent, { since }));
     return method;
   }
 
@@ -134,23 +139,62 @@ export class RogersBank extends BrowserBank {
     await form
       .getByRole("button", { name: "Continue", exact: true })
       .click({ signal: this.signal });
-    await this.checkReply(await this.waitForResponse(isCodeChecked, { since }));
+    await this.checkCodeChecked(
+      await this.waitForResponse(isCodeChecked, { since }),
+    );
     return since;
   }
 
-  // Sign-in, send-code and check-code replies all carry their own status and error code.
-  private async checkReply(response: Response) {
+  // Sign-in replies carry their own status and error code, even with HTTP 200.
+  private async checkSignIn(response: Response) {
+    if (response.status() !== 200) await this.refused(response);
+    const { status, errorCode } = await replyBody(response, authBody);
+    if (status === 200) return;
+    this.checkAuth(errorCode);
+    throw new ConnectionError("unavailable", failures.unexpectedReply, {
+      detail: "sign-in status " + status,
+    });
+  }
+
+  private async checkCodeSent(response: Response) {
+    if (response.status() !== 200) await this.refused(response);
+    const { success } = await replyBody(response, codeSentBody);
+    if (!success) {
+      throw new ConnectionError("unavailable", failures.codeNotSent);
+    }
+  }
+
+  private async checkCodeChecked(response: Response) {
+    if (response.status() !== 200) await this.refused(response);
+    const { validateCodeResponse: result } = await replyBody(
+      response,
+      codeCheckedBody,
+    );
+    if (!result.authenticated || result.errorFound) {
+      throw new ConnectionError("unavailable", failures.codeRejected);
+    }
+  }
+
+  // A refused reply's own error code says why (reCAPTCHA, a lock). It names the error, never the account.
+  private async refused(response: Response): Promise<never> {
     const http = response.status();
-    if (http !== 200 && http !== 400 && http !== 401) {
+    const body = authBody.safeParse(await response.json().catch(() => null));
+    console.error(
+      JSON.stringify({
+        event: "rogers_reply_refused",
+        http,
+        status: body.data?.status ?? null,
+        errorCode: body.data?.errorCode ?? null,
+      }),
+    );
+    // HTTP 401 is also used for reCAPTCHA, so 400 and 401 are judged by the error code.
+    if (http !== 400 && http !== 401) {
       checkStatus(http, response.headers()["retry-after"]);
     }
-    const { status, errorCode } = authBody.parse(await response.json());
-    if (http === 200 && status === 200) return;
-    this.checkAuth(errorCode);
-    throw new ConnectionError(
-      "unavailable",
-      `Rogers Bank did not confirm sign-in (HTTP ${http}, status ${status}).`,
-    );
+    this.checkAuth(body.data?.errorCode);
+    throw new ConnectionError("unavailable", failures.bankError, {
+      detail: "HTTP " + http,
+    });
   }
 
   protected async readAccounts(summary: Response) {
@@ -228,16 +272,12 @@ function codeForm(page: Page) {
 }
 
 function browserCheckDeclined() {
-  return new ConnectionError(
-    "blocked",
-    "Rogers Bank declined the browser security check.",
-  );
+  return new ConnectionError("blocked", failures.securityCheck, {
+    detail: "reCAPTCHA declined",
+  });
 }
 function actionRequiredAtBank() {
-  return new ConnectionError(
-    "blocked",
-    "Rogers Bank requires owner action to sign in.",
-  );
+  return new ConnectionError("blocked", failures.actionAtBank);
 }
 
 const pagesOnMobileChannel = new WeakSet<Page>();
@@ -297,4 +337,28 @@ export function buildSyncResult(id: string, activity: unknown) {
     kind: "posted",
     accounts: [{ id, transactions }],
   } satisfies TransactionsSyncResult;
+}
+
+// A reply's body, checked against its schema. A mismatch reports only the body's shape.
+async function replyBody<T>(response: Response, schema: z.ZodType<T>) {
+  const body = await response.json().catch(() => null);
+  const reply = schema.safeParse(body);
+  return reply.success
+    ? reply.data
+    : incomplete("Unexpected Rogers reply: " + shapeOf(body));
+}
+
+// A reply's keys and value types, without its values, for the failure log.
+function shapeOf(value: unknown): string {
+  if (Array.isArray(value)) return "[" + (value.length ? shapeOf(value[0]) : "") + "]";
+  if (value && typeof value === "object") {
+    return (
+      "{" +
+      Object.entries(value)
+        .map(([key, item]) => key + ":" + shapeOf(item))
+        .join(",") +
+      "}"
+    );
+  }
+  return value === null ? "null" : typeof value;
 }

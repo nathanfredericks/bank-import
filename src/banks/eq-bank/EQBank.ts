@@ -1,6 +1,6 @@
 // EQ Bank: signs in on secure.eqbank.ca (email code when asked) and reads 90 days of personal and card history.
 import { createHash } from "node:crypto";
-import type { Page, Response } from "playwright";
+import type { Page, Response } from "playwright-core";
 import type { z } from "zod";
 import { halifaxWindow } from "../../shared/dates.ts";
 import type { TransactionsSyncResult } from "../../shared/sync-result.ts";
@@ -78,7 +78,7 @@ export class EQBank extends BrowserBank {
   // The email and the password are on separate screens.
   private async signIn() {
     const { username, password } = this.credentials();
-    this.progress("Signing in to EQ Bank.");
+    this.progress("signingIn");
     this.stage("username");
     await emailField(this.page).fill(username, { signal: this.signal });
     this.stage("submit");
@@ -104,7 +104,7 @@ export class EQBank extends BrowserBank {
     this.stage("history");
     const { fromDate: startDate, toDate: endDate } = halifaxWindow(90);
 
-    this.progress("Reading your EQ personal account history.");
+    this.progress("readingTransactions");
     const personalNumber = personal.account.accountNumber;
     const history = parse(
       personalResponse,
@@ -120,7 +120,7 @@ export class EQBank extends BrowserBank {
       ),
     );
 
-    this.progress("Reading your EQ card history.");
+    this.progress("readingTransactions");
     const cardNumber = card.account.accountNumber;
     const pages: CardPage[] = [];
     for (let offset = 1, count = 1; offset <= count; offset++) {

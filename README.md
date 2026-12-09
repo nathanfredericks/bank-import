@@ -1,6 +1,6 @@
 # bank-import
 
-Syncs balances and posted transactions from BMO, Rogers Bank, EQ Bank, NBDB, Tangerine, American Express Canada and Questrade with a headless browser (Questrade uses its API) and imports them to YNAB. Purchase alert emails from S3 become pending YNAB transactions. One connections page shows each connection's progress and takes MFA choices and codes.
+Syncs balances and posted transactions from BMO, Rogers Bank, EQ Bank, NBDB, Tangerine, American Express Canada and Questrade with CloakBrowser, a patched Chromium (Questrade uses its API), and imports them to YNAB. Purchase alert emails from S3 become pending YNAB transactions. One connections page shows each connection's progress, takes MFA choices and codes, and shows a live, view-only picture of the bank browser while a sync runs.
 
 ## Vocabulary
 
@@ -26,13 +26,16 @@ Compose service names, env names, socket roles (`writer-<bank>`, `writer-purchas
 | `src/connections/server.ts` | Entry for `owner`: serves the page, relays WebSocket messages to each connection |
 | `src/connections/access.ts` | Who may open the page: Tailscale login, Host/Origin, CSP |
 | `src/connections/alerts.ts` | Pushover notices when a connection needs attention on the connections page |
-| `src/connections/web/` | The React page; its own package and build |
+| `src/connections/web/` | The React page (shadcn/ui, Tailwind v4); its own package and build |
+| `src/shared/messages.ts` | Every progress step, prompt, outcome, failure and alert text, and the style rules they follow |
+| `src/banks/screen-feed.ts` | The live view: ffmpeg captures the Xvfb display as H.264 while someone watches |
 | `src/sync/server.ts` | Entry for each bank service: runs syncs, hands results to YNAB import |
 | `src/sync/attempt.ts` | One sync's lifecycle: start, ask for MFA, timeouts, cancel |
 | `src/sync/scheduled-sync.ts` | CLI that Ofelia runs; also the Questrade 16:00 rule |
 | `src/banks/Bank.ts` | Base class: `sync()`, account matching, MFA prompts, import-ID helpers |
-| `src/banks/BrowserBank.ts` | Base class for website logins: open tab, `login()`, `readAccounts()`, keep tab |
-| `src/banks/browser.ts` | Launches Chrome with the saved profile; keeps a tab open between syncs |
+| `src/banks/BrowserBank.ts` | Base class for website logins: open the browser, `login()`, `readAccounts()`, close it |
+| `src/banks/browser.ts` | Launches CloakBrowser with the saved profile |
+| `src/banks/browser-seat.ts` | Lets one bank's browser run at a time (the licence's one seat) |
 | `src/banks/connection-errors.ts` | `ConnectionError` and the problem kinds |
 | `src/banks/money.ts` | Dollars to milliunits without float rounding |
 | `src/banks/all-banks.ts` | Bank id to class |
@@ -56,12 +59,14 @@ Compose service names, env names, socket roles (`writer-<bank>`, `writer-purchas
 | Bank | Started by | Notes |
 | --- | --- | --- |
 | BMO | Ofelia, `0 0 */4 * * *` | 90-day window |
-| Rogers Bank | Ofelia, `0 0 */4 * * *` | 10-day window |
+| Rogers Bank | Ofelia, `0 5 */4 * * *` | 10-day window |
 | NBDB | Ofelia, `0 0 17 * * MON-FRI` | |
 | Questrade | Ofelia, hourly; `src/sync/scheduled-sync.ts` runs it only at 16:00 New York on weekdays | Refreshes its token on every run |
 | EQ Bank | Connections page only | 90-day window; `YNAB_EQ_CUTOFF_DATE` |
 | Tangerine | Connections page only; Compose profile `tangerine` | `TANGERINE_START_DATE`; `YNAB_TANGERINE_CUTOFF_DATE` |
 | American Express | Connections page only; Compose profile `amex` | `AMEX_START_DATE`; `YNAB_AMEX_CUTOFF_DATE` |
+
+A scheduled sync never starts while a bank waits for the owner: a code request, or a failure that needs attention, holds it until the owner starts a sync from the connections page. A bank that asks for a code on 3 finished syncs in a row also stops its schedule and imports only when the owner starts it, like EQ Bank (`manualStart` in `status.json`); a later sync that needs no code puts it back on its schedule.
 
 Ofelia is not part of `compose.yaml`; it reads the labels. They are enabled only when `SCHEDULES_ENABLED=true`. Each job runs `node src/sync/scheduled-sync.ts <bank>`, which posts `/schedule` to that bank's service.
 
@@ -73,7 +78,7 @@ There is no CAPTCHA solving. When Tangerine or Amex shows a challenge, the sync 
 
 The `owner` service (`src/connections/server.ts`) listens on `127.0.0.1:41874`, host network. It serves the page only when the `Tailscale-User-Login` header equals `TAILSCALE_OWNER` and the `Host` header matches `PUBLIC_ORIGIN`; the WebSocket also needs that `Origin`. Put Tailscale Serve in front of it.
 
-A sync that needs an MFA method or code asks for it on the page. The code goes to the bank's service over its socket and stays in memory. A sync waits 90 s for the bank and 300 s for you. While YNAB import runs it waits up to 10 minutes instead; if that runs out, the sync fails as `incomplete` and asks you to check YNAB before retrying.
+A sync that needs an MFA method or code asks for it on the page. The code goes to the bank's service over its socket and stays in memory. A sync waits 90 s for the bank, 300 s for you, and up to 10 minutes for the browser seat (failing as busy if that runs out). While YNAB import runs it waits up to 10 minutes instead; if that runs out, the sync fails as `incomplete` and asks you to check YNAB before retrying.
 
 Scheduled syncs that stop for a method or code, and failures with problem `credentials` or `blocked`, mark that connection until it next succeeds. When `NOTIFICATIONS_ENABLED=true`, a Pushover notice goes out at most once a day across all banks. A connection that needs attention on the connections page while a notice is not yet due waits in a queue, and goes out with the next notice, combined with any others.
 
@@ -116,9 +121,9 @@ To use OpenAI instead, set `AI_BASE_URL=https://api.openai.com/v1` and `AI_MODEL
 Each service is one `compose.yaml` entry. Services talk over unix sockets in named volumes under `/run/bank-import`.
 
 - `owner`: the connections page. Mounts every bank service's socket volume read-only.
-- `bmo`, `rogers-bank`, `eq-bank`, `nbdb`, `tangerine`, `amex`, `questrade`: `src/sync/server.ts` for one `BANK_ID`. Each has its own `/state` volume (browser profile in `/state/profile`). The browser banks use `browser-seccomp.json` and 512 MB shared memory, with Rebrowser Playwright. `bmo`, `eq-bank`, `nbdb`, `tangerine` and `amex` drive Google Chrome through the Compose `chrome` anchor; `rogers-bank` uses the Chromium that Playwright installs and has no proxy.
+- `bmo`, `rogers-bank`, `eq-bank`, `nbdb`, `tangerine`, `amex`, `questrade`: `src/sync/server.ts` for one `BANK_ID`. Each has its own `/state` volume (browser profile in `/state/profile`). The browser banks use `browser-seccomp.json`, 512 MB shared memory and Playwright with CloakBrowser (headed under Xvfb, humanized input, `en-CA`, Halifax time). A free CloakBrowser key allows one browser at a time, so every browser bank mounts the `browser-seat` volume and takes a `flock` on `BROWSER_SEAT_FILE` before launching; a sync that finds the seat taken shows "Waiting for the browser". The browser closes after every sync. The profile keeps the bank's cookies, its session cookies (`session-cookies.json`) and one fingerprint seed (`fingerprint-seed`), and BMO, Tangerine and American Express tick "trust this device", so a bank asks for a code again only when it forgets the device. The seat is per licence key, not per machine: a second running copy (production and a local dry run) shares it. `rogers-bank` has no proxy.
 - `writer`: `src/ynab/server.ts`. One socket per bank plus `purchase`. It checks the whole sync result's accounts before posting to YNAB, then sends new transactions in one bulk request. Imported transactions are `cleared` and unapproved; reconcile adjustments are `reconciled` and approved. With `YNAB_WRITE_ENABLED` not `true` it only logs a preview.
-- `mail` (profile `mail`): `src/pending-transactions/server.ts`. It does nothing until `MAIL_CONSUMPTION_ENABLED=true`. It publishes issues for the connections page through the `purchase-status` volume, which `owner` mounts read-only.
+- `mail` (profile `mail`): `src/pending-transactions/server.ts`. It does nothing until `MAIL_CONSUMPTION_ENABLED=true`. Alerts it can't read are tagged `held` in S3 (with the bank in `bank-bridge-purchase-bank`) and logged.
 
 Keep the `*-state` volumes when recreating containers.
 
@@ -135,9 +140,12 @@ Shell (read by Compose): `BANK_SECRET_DIR`, `BANK_IMPORT_IMAGE` (default `bank-i
 | owner | `NOTIFICATIONS_ENABLED`, `PUSHOVER_TOKEN`, `PUSHOVER_USER` | no | Pushover notices; all three needed |
 | banks | `EXPECTED_ACCOUNTS` | yes | JSON array of source account UUIDs the bank must return |
 | browser banks | `BANK_USERNAME`, `BANK_PASSWORD` | yes | Saved login; read when a sync runs, not checked at startup |
-| browser banks | `BROWSER_EXECUTABLE_PATH`, `BROWSER_LAUNCH_ARGS`, `BROWSER_IGNORE_DEFAULT_ARGS`, `REBROWSER_PATCHES_RUNTIME_FIX_MODE` | no | Set by the Compose `chrome` anchor (not used by `rogers-bank`) |
+| browser banks | `CLOAKBROWSER_LICENSE_KEY` | yes | CloakBrowser licence key (the `Transactions` secret's value); checked by the browser on every launch |
+| browser banks | `BROWSER_SEAT_FILE` | no | Set by the Compose `browser` anchor; without it there is no seat lock |
+| browser banks | `BANK_DEBUG_SCREENSHOT` | no | `1` saves `/state/last-failure.png`, `.aria.txt`, `.requests.txt` and `.error.txt` when a sync fails. Local debugging only |
 | browser banks | `BROWSER_PROXY_SERVER` | no | Set from the per-service `<BANK>_BROWSER_PROXY_SERVER` shell variable (not for `rogers-bank`) |
 | browser banks | `DISPLAY` | no | Otherwise the service starts Xvfb |
+| browser banks | `BROWSER_LIVE_VIEW` | no | `false` turns off the live view. Otherwise, while the page shows a running sync, ffmpeg captures the browser's display (H.264, 30 fps) and the page decodes it with WebCodecs. Frames are never saved or logged |
 | tangerine, amex | `TANGERINE_START_DATE`, `AMEX_START_DATE` | yes | Earliest posted date, `YYYY-MM-DD` |
 | questrade | `QUESTRADE_ACCOUNT_MAP` | yes | JSON map of source account UUID to account number |
 | questrade | `QUESTRADE_TOKEN_FILE` | yes | Path to a JSON file `{"refreshToken": "..."}` on the volume; rewritten on every run |
@@ -159,12 +167,12 @@ Shell (read by Compose): `BANK_SECRET_DIR`, `BANK_IMPORT_IMAGE` (default `bank-i
 ## Deployment
 
 ```
-docker build -t bank-import:local .
+docker build --secret id=cloak_license,src=$HOME/.cloakbrowser/license.key -t bank-import:local .
 docker compose up -d
 docker compose --profile tangerine --profile amex --profile mail up -d
 ```
 
-The image runs `src/connections/server.ts` unless Compose sets a command.
+The image runs `src/connections/server.ts` unless Compose sets a command. The build downloads the CloakBrowser binary with the licence key passed as a build secret; the key is not kept in the image.
 
 Recreate every service from one image at the same time: entry paths and the sync result format changed, so an old bank service can't talk to a new `writer`. The Ofelia label commands changed too (`node src/sync/scheduled-sync.ts <bank>`, was `node src/tick.ts <bank>`); update any Ofelia setup outside `compose.yaml`.
 
@@ -184,4 +192,6 @@ npm ci && npm run typecheck && npm test
 cd src/connections/web && npm ci && npm run typecheck && npm run build
 ```
 
-`src/connections/web/` builds the connections page, `src/connections/web/index.html`, which the image serves.
+`src/connections/web/` builds the connections page, `src/connections/web/index.html`, which the image serves. The script and the Tailwind CSS are both inlined. `npm run build -- --preview` also writes `preview.html`, the page with sample data for every state; it isn't served. UI components in `components/ui/` come from `npx shadcn add` and stay unedited.
+
+Messages follow the rules at the top of `src/shared/messages.ts`: progress is one of the fixed steps, failures say what happened and then what to do, and `{bank}` stands for the bank's name.

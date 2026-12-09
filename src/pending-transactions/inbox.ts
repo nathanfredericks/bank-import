@@ -5,18 +5,14 @@ import {
   paginateListObjectsV2,
   PutObjectTaggingCommand,
   type S3Client,
-  type Tag,
 } from "@aws-sdk/client-s3";
 import type { ParsedMail } from "mailparser";
 import type { PendingTransaction } from "../shared/sync-result.ts";
 import { parseEmail, type Alert, type IssueBank } from "./read-alert.ts";
 
-// An email the owner should look at, shown on the connections page.
-export type Issue = { bank: IssueBank };
 type Outcome = "written" | "duplicate" | "held" | "ignored";
 type Scan = {
   counts: Record<Outcome | "oversized" | "retried", number>;
-  issues: Issue[];
 };
 
 const prefix = "incoming/";
@@ -33,15 +29,15 @@ export function inbox(
   post: (transaction: PendingTransaction) => Promise<void>,
 ) {
   const Bucket = config.bucket;
-  // Every tagged email seen, keyed by S3 key, with its issue if it was held.
-  const seen = new Map<string, Issue | undefined>();
+  // Every tagged email seen, by S3 key.
+  const seen = new Set<string>();
   const written = new Set<string>();
 
   async function handle(Key: string, received: Date, size: number, counts: Scan["counts"]) {
     const tags = (await s3.send(new GetObjectTaggingCommand({ Bucket, Key }))).TagSet ?? [];
     const state = tags.find((tag) => tag.Key === stateTag)?.Value;
     if (state) {
-      seen.set(Key, state === "held" ? issueFrom(tags) : undefined);
+      seen.add(Key);
       return;
     }
     if (size > maxBytes) {
@@ -57,7 +53,7 @@ export function inbox(
       await s3.send(
         new PutObjectTaggingCommand({ Bucket, Key, Tagging: { TagSet: [...tags, ...added] } }),
       );
-      seen.set(Key, bank ? { bank } : undefined);
+      seen.add(Key);
       counts[outcome]++;
     }
 
@@ -95,13 +91,7 @@ export function inbox(
         if (!seen.has(Key)) await handle(Key, LastModified, Size, counts);
       }
     }
-    for (const key of seen.keys()) if (!listed.has(key)) seen.delete(key);
-    return { counts, issues: [...seen.values()].filter((issue) => issue !== undefined) };
+    for (const key of seen) if (!listed.has(key)) seen.delete(key);
+    return { counts };
   };
-}
-
-function issueFrom(tags: Tag[]): Issue | undefined {
-  const bank = tags.find((tag) => tag.Key === bankTag)?.Value;
-  if (bank === "bmo" || bank === "rogers-bank" || bank === "eq-bank" || bank === "unknown")
-    return { bank };
 }

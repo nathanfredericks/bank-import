@@ -10,7 +10,7 @@ import {
   type SyncFlow,
 } from "./attempt.ts";
 import { loadBank } from "../banks/all-banks.ts";
-import { closeBrowser } from "../banks/browser.ts";
+import { screenHub } from "../banks/screen-feed.ts";
 import { ConnectionError } from "../banks/connection-errors.ts";
 import { bankIds, isBankId } from "../shared/banks.ts";
 import {
@@ -36,6 +36,10 @@ if (new Set(expectedAccountIds).size !== expectedAccountIds.length) {
 const BankClass = await loadBank(bank);
 const statusFile = join(required("STATE_DIR"), "status.json");
 const viewers = new WebSocketServer({ noServer: true, maxPayload: 2048 });
+// The live view's frames go out on their own socket; nothing comes in on it.
+const screenViewers = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+// A viewer that falls this far behind skips frames until the next key frame.
+const SCREEN_BACKLOG = 1024 * 1024;
 
 // status.json as written by publish(); checked when read back after a restart.
 const sharedFields = {
@@ -49,6 +53,8 @@ const sharedFields = {
   preview: z.boolean().optional(),
   problem: z.enum(problems).optional(),
   retryAt: z.number().optional(),
+  codeStreak: z.int().nonnegative().optional(),
+  manualStart: z.boolean().optional(),
 };
 const statusSchema = z.discriminatedUnion("phase", [
   z.object({
@@ -56,7 +62,12 @@ const statusSchema = z.discriminatedUnion("phase", [
     phase: z.literal("choose"),
     options: z.array(z.string()),
   }),
-  z.object({ ...sharedFields, phase: z.literal("code"), method: z.string() }),
+  z.object({
+    ...sharedFields,
+    phase: z.literal("code"),
+    method: z.string(),
+    digits: z.int().positive().optional(),
+  }),
   z.object({
     ...sharedFields,
     phase: z.enum([
@@ -128,6 +139,21 @@ function receiveCommand(ws: WebSocket, raw: RawData) {
   }
 }
 
+screenViewers.on("connection", (ws) => {
+  let skipping = false;
+  const stop = screenHub.watch((frame, key) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (key) skipping = false;
+    if (skipping || ws.bufferedAmount > SCREEN_BACKLOG) {
+      skipping = true;
+      return;
+    }
+    ws.send(Buffer.concat([Buffer.of(key ? 1 : 0), frame]));
+  });
+  ws.on("error", () => ws.terminate());
+  ws.on("close", stop);
+});
+
 viewers.on("connection", (ws) => {
   ws.send(JSON.stringify(attempt.state));
   ws.on("error", () => ws.terminate());
@@ -143,19 +169,20 @@ const server = createServer((req, res) => {
   }
 });
 server.on("upgrade", (req, net, head) => {
-  if (req.url !== "/status") {
+  const target =
+    req.url === "/status" ? viewers : req.url === "/screen" ? screenViewers : undefined;
+  if (!target) {
     net.destroy();
     return;
   }
-  viewers.handleUpgrade(req, net, head, (ws) => viewers.emit("connection", ws));
+  target.handleUpgrade(req, net, head, (ws) => target.emit("connection", ws));
 });
 await listenOnSocket(server, socket(bank));
 
 async function stop() {
   server.close();
-  for (const viewer of viewers.clients) viewer.terminate();
+  for (const viewer of [...viewers.clients, ...screenViewers.clients]) viewer.terminate();
   await attempt.close();
-  await closeBrowser();
   process.exit(0);
 }
 process.once("SIGTERM", () => void stop());

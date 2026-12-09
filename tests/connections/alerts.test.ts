@@ -67,7 +67,7 @@ test("a second connection's issue inside the day waits and goes out with the nex
   assert.equal(sent[1]?.title, "2 connections need attention");
   assert.equal(
     sent[1]?.message,
-    "Rogers Bank needs verification\nNBDB imports are paused",
+    "Rogers Bank needs a code\nNBDB imports are paused",
   );
 
   // Everything open has been sent; nothing more goes out until a new issue opens.
