@@ -2,9 +2,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  authBody,
   codeCheckedBody,
   codeSentBody,
 } from "../../../src/banks/rogers-bank/schemas.ts";
+
+test("Rogers Bank trusted-device sign-in reply parses", () => {
+  const reply = authBody.parse({
+    status: "SUCCESS",
+    authenticateResponse: {
+      authenticated: true,
+      errorFound: false,
+    },
+  });
+  assert.equal(reply.status, "SUCCESS");
+});
 
 test("Rogers Bank send-code reply parses", () => {
   assert.deepEqual(codeSentBody.parse({ success: true, statusCode: 200 }), {

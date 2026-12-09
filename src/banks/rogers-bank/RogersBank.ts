@@ -156,11 +156,18 @@ export class RogersBank extends BrowserBank {
   // Sign-in replies carry their own status and error code, even with HTTP 200.
   private async checkSignIn(response: Response) {
     if (response.status() !== 200) await this.refused(response);
-    const { status, errorCode } = await replyBody(response, authBody);
-    if (status === 200) return;
-    this.checkAuth(errorCode);
+    const body = await replyBody(response, authBody);
+    if (body.status === 200) return;
+    if (
+      "authenticateResponse" in body &&
+      body.authenticateResponse?.authenticated &&
+      !body.authenticateResponse.errorFound
+    ) {
+      return;
+    }
+    this.checkAuth(body.errorCode);
     throw new ConnectionError("unavailable", failures.unexpectedReply, {
-      detail: "sign-in status " + status,
+      detail: "sign-in status " + body.status,
     });
   }
 

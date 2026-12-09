@@ -26,10 +26,22 @@ export const activityResponse = z.object({
 });
 
 // Sign-in replies carry their own status; HTTP 401 alone cannot tell a captcha from a bad password.
-export const authBody = z.object({
-  status: z.number().int(),
-  errorCode: z.string().optional(),
-});
+export const authBody = z.union([
+  z.object({
+    status: z.number().int(),
+    errorCode: z.string().optional(),
+  }),
+  z.object({
+    status: z.string(),
+    errorCode: z.string().optional(),
+    authenticateResponse: z
+      .object({
+        authenticated: z.boolean(),
+        errorFound: z.boolean(),
+      })
+      .optional(),
+  }),
+]);
 
 // The send-code reply says whether Rogers sent the code.
 export const codeSentBody = z.object({
