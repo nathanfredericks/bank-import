@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -57,7 +56,6 @@ export function ConnectionList({
         <CardTitle>
           <h2>Connections</h2>
         </CardTitle>
-        <CardDescription>Your banks and where each import stands.</CardDescription>
       </CardHeader>
       <CardContent className="px-3">
         <ItemGroup aria-label="Bank connections" className="gap-1">

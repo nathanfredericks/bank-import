@@ -60,25 +60,17 @@ export class BMO extends BrowserBank {
     }
   }
 
-  // Closes the cookie banner by confirming the default (minimal) choices.
+  // Closes the OneTrust cookie banner so it cannot block the sign-in form.
   protected override async prepareTab() {
-    const page = this.page;
-    const root = page.locator("#onetrust-consent-sdk");
-    const banner = root.getByRole("dialog", {
-      name: "Cookie banner",
-      exact: true,
-    });
-    this.closeOnSight(banner, async () => {
-      await banner
-        .getByRole("button", {
-          name: "Manage your preferences, Opens the preference center dialog",
-          exact: true,
-        })
-        .click({ signal: this.signal });
-      await root
-        .getByRole("dialog", { name: "Manage your preferences", exact: true })
-        .getByRole("button", { name: "CONFIRM MY CHOICES", exact: true })
-        .click({ signal: this.signal });
+    const accept = this.page
+      .locator("#onetrust-accept-btn-handler")
+      .or(
+        this.page
+          .locator("#onetrust-consent-sdk")
+          .getByRole("button", { name: /accept and continue/i }),
+      );
+    this.closeOnSight(accept, async (button) => {
+      await button.click({ signal: this.signal });
     });
   }
 
