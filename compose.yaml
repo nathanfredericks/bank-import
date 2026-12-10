@@ -1,7 +1,7 @@
 name: bank-import
 # Every browser bank runs CloakBrowser and waits its turn for the licence's one seat.
 x-browser: &browser
-  BROWSER_SEAT_FILE: /run/bank-import/browser-seat/lock
+  BROWSER_SEAT_FILE: /run/browser-seat/lock
 x-service: &service
   image: ${BANK_IMPORT_IMAGE:-bank-import:local}
   init: true
@@ -43,7 +43,7 @@ services:
       - bmo-state:/state
       - ipc-bmo:/run/bank-import/bmo
       - ipc-writer-bmo:/run/bank-import/writer-bmo:ro
-      - browser-seat:/run/bank-import/browser-seat
+      - browser-seat:/run/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
     labels:
@@ -66,7 +66,7 @@ services:
       - rogers-bank-state:/state
       - ipc-rogers-bank:/run/bank-import/rogers-bank
       - ipc-writer-rogers-bank:/run/bank-import/writer-rogers-bank:ro
-      - browser-seat:/run/bank-import/browser-seat
+      - browser-seat:/run/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
     labels:
@@ -90,7 +90,7 @@ services:
       - eq-bank-state:/state
       - ipc-eq-bank:/run/bank-import/eq-bank
       - ipc-writer-eq-bank:/run/bank-import/writer-eq-bank:ro
-      - browser-seat:/run/bank-import/browser-seat
+      - browser-seat:/run/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
   tangerine:
@@ -109,7 +109,7 @@ services:
       - tangerine-state:/state
       - ipc-tangerine:/run/bank-import/tangerine
       - ipc-writer-tangerine:/run/bank-import/writer-tangerine:ro
-      - browser-seat:/run/bank-import/browser-seat
+      - browser-seat:/run/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
   amex:
@@ -128,7 +128,7 @@ services:
       - amex-state:/state
       - ipc-amex:/run/bank-import/amex
       - ipc-writer-amex:/run/bank-import/writer-amex:ro
-      - browser-seat:/run/bank-import/browser-seat
+      - browser-seat:/run/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
   nbdb:
@@ -146,7 +146,7 @@ services:
       - nbdb-state:/state
       - ipc-nbdb:/run/bank-import/nbdb
       - ipc-writer-nbdb:/run/bank-import/writer-nbdb:ro
-      - browser-seat:/run/bank-import/browser-seat
+      - browser-seat:/run/browser-seat
     security_opt: [seccomp=./browser-seccomp.json]
     shm_size: 512mb
     labels:

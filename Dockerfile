@@ -29,6 +29,6 @@ RUN --mount=type=secret,id=cloak_license,required=true \
 ENV CLOAKBROWSER_BINARY_PATH=/opt/cloakbrowser/chrome
 COPY src/ src/
 COPY --from=ui /build/src/connections/web/index.html src/connections/web/index.html
-RUN mkdir -p /state /run/bank-import/browser-seat && for role in bmo rogers-bank eq-bank nbdb questrade tangerine amex; do mkdir -p "/run/bank-import/$role" "/run/bank-import/writer-$role"; done && mkdir -p /run/bank-import/mail-status /run/bank-import/writer-purchase && chown -R node:node /state /run/bank-import
+RUN mkdir -p /state /run/browser-seat && for role in bmo rogers-bank eq-bank nbdb questrade tangerine amex; do mkdir -p "/run/bank-import/$role" "/run/bank-import/writer-$role"; done && mkdir -p /run/bank-import/mail-status /run/bank-import/writer-purchase && chown -R node:node /state /run/bank-import /run/browser-seat
 USER node
 CMD ["node","src/connections/server.ts"]

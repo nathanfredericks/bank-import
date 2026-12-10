@@ -60,6 +60,8 @@ const stageSteps: Partial<Record<Stage, ProgressStep>> = {
 
 // Time a bank's app gets to restore a saved session before its login form is treated as real.
 const sessionRestoreWait = 3_000;
+// The longest one sync may keep the shared browser (see sync()).
+export const BROWSER_HOLD_MS = 900_000;
 
 const debugCapture = process.env.BANK_DEBUG_SCREENSHOT === "1";
 
@@ -153,11 +155,21 @@ export abstract class BrowserBank extends Bank {
     });
     this.page = tab.page;
     screenHub.attach(tab.display);
+    // OpenBot shares the browser and tells its agents when they get it back, so a sync
+    // never holds it longer than this.
+    const holdLimit = setTimeout(() => {
+      this.stopper.abort(
+        new ConnectionError("unavailable", failures.bankTimedOut, {
+          detail: "browser hold limit",
+        }),
+      );
+    }, BROWSER_HOLD_MS);
     try {
       const result = await this.signInAndRead();
       this.flow.signal.throwIfAborted();
       return result;
     } finally {
+      clearTimeout(holdLimit);
       screenHub.detach();
       await tab.release();
     }

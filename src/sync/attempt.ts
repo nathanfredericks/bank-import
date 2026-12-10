@@ -36,7 +36,9 @@ export interface SyncFlow extends BankFlow {
 }
 
 export const IMPORT_TIMEOUT_MS = 600_000;
-export const SEAT_TIMEOUT_MS = 600_000;
+// Long enough for OpenBot to finish with a person using its browser (up to 15 minutes)
+// and for one other bank's sync (BROWSER_HOLD_MS, 15 minutes).
+export const SEAT_TIMEOUT_MS = 1_800_000;
 export const CHECK_YNAB = failures.checkYnab;
 
 // How long a sync may wait for each party, and what it fails with when the wait runs out.

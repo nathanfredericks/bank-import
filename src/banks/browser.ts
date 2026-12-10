@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { randomInt } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   CloakBrowserLicenseError,
   launchPersistentContext,
@@ -166,14 +167,14 @@ export async function openTab(
   waiting?: () => void,
 ): Promise<Tab> {
   const seat = await takeSeat(signal, waiting);
-  let context: BrowserContext;
-  let display: string | undefined;
+  let opened: Awaited<ReturnType<typeof openLicensed>>;
   try {
-    ({ context, display } = await openContext(signal));
+    opened = await openLicensed(signal);
   } catch (error) {
     seat.release();
     throw error;
   }
+  const { context, display, page } = opened;
   const closeOnAbort = () => {
     void context.close().catch(() => {});
   };
@@ -187,12 +188,41 @@ export async function openTab(
       seat.release();
     }
   };
-  try {
-    signal.throwIfAborted();
-    const page = context.pages()[0] ?? (await context.newPage());
-    return { page, display, release };
-  } catch (error) {
-    await release();
-    throw error;
+  return { page, display, release };
+}
+
+// The flock is free the moment a browser dies, but the licence server keeps a killed
+// browser's seat for up to 4 minutes (CloakBrowser's message for exit 76). So while this
+// bank holds the flock, a "session limit" refusal is that stale seat: wait it out.
+const staleSeatMs = 300_000;
+const staleSeatRetryMs = 15_000;
+
+export function isSeatTaken(error: unknown) {
+  return (
+    error instanceof CloakBrowserLicenseError &&
+    /session limit/.test(error.message)
+  );
+}
+
+async function openLicensed(signal: AbortSignal) {
+  const giveUpAt = Date.now() + staleSeatMs;
+  for (;;) {
+    let context: BrowserContext | undefined;
+    try {
+      const opened = await openContext(signal);
+      context = opened.context;
+      const page = context.pages()[0] ?? (await context.newPage());
+      // The binary refuses an over-cap seat just after the CDP handshake, and the
+      // wrapper reports it on the next call, so make one after a short pause.
+      await sleep(3_000, undefined, { signal });
+      await page.evaluate("1");
+      return { ...opened, page };
+    } catch (error) {
+      await context?.close().catch(() => {});
+      if (!isSeatTaken(error) || Date.now() + staleSeatRetryMs > giveUpAt) {
+        throw error;
+      }
+      await sleep(staleSeatRetryMs, undefined, { signal });
+    }
   }
 }
