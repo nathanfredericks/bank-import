@@ -49,4 +49,4 @@ export type PendingTransaction = z.infer<typeof pendingTransactionSchema>;
 // POST /snapshot reply: 200 { preview: boolean }.
 export type ImportReply = { preview: boolean };
 // payeeName is null when the alert names no merchant; accountName is the YNAB account's name.
-export type PendingReply = { payeeName: string | null; accountName: string };
+export type PendingReply = { payeeName: string | null; accountName: string; alreadyRecorded?: boolean };

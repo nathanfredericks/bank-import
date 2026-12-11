@@ -1,4 +1,4 @@
-// Entry point: every 10 s, turns new purchase alert emails into pending YNAB transactions and sends a notice.
+// Entry point: every 10 s, turns new purchase alert emails into pending budget transactions and sends a notice.
 import { S3Client } from "@aws-sdk/client-s3";
 import { setTimeout as wait } from "node:timers/promises";
 import { notificationsEnabled, notify } from "../shared/notify.ts";
@@ -10,15 +10,19 @@ import { inbox } from "./inbox.ts";
 import { readAlert } from "./read-alert.ts";
 
 const { config, model } = loadConfig();
+const actualURL = process.env.PURCHASE_ACTUAL_URL;
+if (actualURL && new URL(actualURL).protocol !== "https:") {
+  throw new Error("PURCHASE_ACTUAL_URL must use HTTPS");
+}
 async function createPending(transaction: PendingTransaction) {
   const reply = await postJson<PendingReply>(
     socket("writer-purchase"),
     "/pending",
     transaction,
   );
-  if (!notificationsEnabled()) return;
+  if (reply?.alreadyRecorded || !notificationsEnabled()) return;
   try {
-    await notify(purchaseNotice(transaction, reply));
+    await notify(purchaseNotice(transaction, reply, actualURL));
   } catch {
     console.error("Purchase notification could not be confirmed.");
   }

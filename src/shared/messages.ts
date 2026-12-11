@@ -63,7 +63,7 @@ export const failures = {
   restarted: "Bank Import restarted during this sync. Sync again to finish it.",
   stoppedAfterSignIn: "The sync stopped after signing in to {bank}. Sync again to retry.",
   stoppedBeforeSignIn: "Couldn’t connect to {bank}. Sync again to retry.",
-  checkYnab: "{bank} worked, but YNAB didn’t confirm the import. Check YNAB before you sync again.",
+  checkYnab: "{bank} worked, but the budget writer didn’t confirm the import. Check the budget before you sync again.",
   // Signing in
   loginRejected: "{bank} didn’t accept the saved login. Update the saved login, then sync again.",
   loginMissing: "The saved login for {bank} is missing. Add it to the settings, then sync again.",

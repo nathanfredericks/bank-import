@@ -22,13 +22,17 @@ type BankSettings = {
   cutoffDate?: string;
 };
 
-export function loadConfig(env: NodeJS.ProcessEnv) {
+export function loadBankSettings(env: NodeJS.ProcessEnv) {
   const maps = accountMaps.parse(JSON.parse(env.YNAB_ACCOUNT_MAP ?? "{}"));
   const banks: Partial<Record<BankId, BankSettings>> = {};
   for (const bank of bankIds) {
     const accountMap = maps[bank];
     if (accountMap) banks[bank] = bankSettings(bank, accountMap, env);
   }
+  return banks;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv) {
   return {
     writeEnabled: env.YNAB_WRITE_ENABLED === "true",
     budgetId: z.string().regex(/^[a-zA-Z0-9_-]+$/).parse(env.YNAB_BUDGET_ID),
@@ -39,7 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       .split(",")
       .map((name) => name.trim())
       .filter(Boolean),
-    banks,
+    banks: loadBankSettings(env),
   };
 }
 export type Config = ReturnType<typeof loadConfig>;
