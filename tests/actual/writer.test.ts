@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -80,13 +80,17 @@ test("Actual writer confirms and safely replays bank and purchase-alert changes"
 
     await retry.pending({ ...pending, messageId: "other@bank.test", merchant: "Another merchant" });
     await retry.pending({ ...pending, messageId: "third@bank.test", merchant: "Another merchant" });
-    await assert.rejects(retry.import("bmo", { kind: "posted", accounts: [{ id: bankId, transactions: [
+    const ambiguous: SyncResult = { kind: "posted", accounts: [{ id: bankId, transactions: [
       { importId: "ambiguous", amountMilliunits: -12500, date: "2026-12-10", description: "Another merchant" },
-    ] }] }), /ambiguous transaction/);
+    ] }] };
+    const preview = actualWriter({ ...config, writeEnabled: false }, client);
+    await assert.rejects(preview.import("bmo", ambiguous), /ambiguous transaction/);
+    const saved = JSON.parse(await readFile(join(config.journalDir, "preview-bmo.json"), "utf8"));
+    assert.equal(saved.held[0].incoming.importId, "ambiguous");
+    assert.equal(saved.held[0].candidateIds.length, 2);
     assert.ok(!(await client.transactions(accountId)).some(row => row.imported_id === "ambiguous"));
 
     const balance: SyncResult = { kind: "balances", accounts: [{ id: balanceBankId, balanceMilliunits: 1485 }] };
-    const preview = actualWriter({ ...config, writeEnabled: false }, client);
     await preview.import("questrade", balance);
     assert.equal((await client.transactions(investmentId)).length, 0);
     await retry.import("questrade", balance);

@@ -31,6 +31,8 @@ type Action = {
 
 type Posted = Extract<SyncResult, { kind: "posted" }>["accounts"][number]["transactions"][number];
 
+type HeldPosted = { accountId: string; incoming: Posted; candidateIds: string[] };
+
 function postedCandidates(rows: Posted[], seen: Set<string>, cutoffDate?: string) {
   const pending: Posted[] = [];
   for (const row of rows) {
@@ -69,13 +71,13 @@ function planPosted(
   const matches = new Map(posted.map(source =>
     [source.importId, pending.filter(row => isCandidate(source, row, payees))]));
   const actions: Action[] = [];
-  let held = 0;
+  const held: HeldPosted[] = [];
   for (const source of posted) {
     const candidates = matches.get(source.importId) ?? [];
     const [candidate] = candidates;
     if (candidate && (candidates.length !== 1 ||
       posted.some(other => other !== source && matches.get(other.importId)?.includes(candidate)))) {
-      held++;
+      held.push({ accountId, incoming: source, candidateIds: candidates.map(row => row.id) });
       continue;
     }
     const date = source.date;
@@ -93,11 +95,11 @@ function planPosted(
       continue;
     }
 
-    const possibleDuplicate = existing.some(row => !row.tombstone && !row.imported_id
+    const possibleDuplicates = existing.filter(row => !row.tombstone && !row.imported_id
       && !row.is_parent && !row.is_child && !row.transfer_id && row.date === date
       && Boolean(row.payee || row.imported_payee) && isCandidate(source, row, payees));
-    if (possibleDuplicate) {
-      held++;
+    if (possibleDuplicates.length) {
+      held.push({ accountId, incoming: source, candidateIds: possibleDuplicates.map(row => row.id) });
       continue;
     }
     actions.push({
@@ -202,7 +204,7 @@ export function actualWriter(config: ActualConfig, client: ActualClient) {
       const payees = await client.payees();
       const payeeNames = new Map(payees.map(payee => [payee.id, payee.name]));
       const actions: Action[] = [];
-      let held = 0;
+      const held: HeldPosted[] = [];
       if (data.kind === "posted") {
         for (const account of data.accounts) {
           const mapping = matches.get(account.id);
@@ -216,7 +218,7 @@ export function actualWriter(config: ActualConfig, client: ActualClient) {
           const incoming = postedCandidates(account.transactions, seen, cutoffDate);
           const result = planPosted(accountId, incoming, existing, payeeNames);
           actions.push(...result.actions);
-          held += result.held;
+          held.push(...result.held);
         }
       } else {
         const adjustment = payees.find(row => row.id === config.adjustmentPayeeId && !row.transfer_acct);
@@ -242,12 +244,27 @@ export function actualWriter(config: ActualConfig, client: ActualClient) {
           });
         }
       }
-      console.info(JSON.stringify({ bank, mode: config.writeEnabled ? "actual" : "preview", proposed: actions.length, held }));
+      if (!config.writeEnabled) {
+        writeJson(join(config.journalDir, "preview-" + bank + ".json"), {
+          capturedAt: new Date().toISOString(),
+          bank,
+          actions,
+          held,
+        });
+      }
+      console.info(JSON.stringify({
+        bank,
+        mode: config.writeEnabled ? "actual" : "preview",
+        proposed: actions.length,
+        held: held.length,
+      }));
       if (config.writeEnabled) {
         await resolvePayees(client, config, actions, payees);
         await apply(client, config.journalDir, actions);
       }
-      if (held) throw new Error("Bank imports need review for " + held + " ambiguous transaction(s)");
+      if (held.length) {
+        throw new Error("Bank imports need review for " + held.length + " ambiguous transaction(s)");
+      }
     },
     async pending(pending: PendingTransaction): Promise<PendingReply> {
       if (!config.writeEnabled) throw new Error("Actual writes are disabled");
