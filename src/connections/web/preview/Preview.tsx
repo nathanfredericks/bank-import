@@ -44,7 +44,7 @@ function fixtures(step: number): Statuses {
     },
     questrade: {
       ...base, bank: "questrade", phase: "done", connected: true, preview: true, source: "schedule",
-      message: "Checked your accounts. Nothing changed in YNAB.", lastSyncedAt: now - 25 * MINUTE,
+      message: "Checked your accounts. The budget was not changed.", lastSyncedAt: now - 25 * MINUTE,
     },
     amex: {
       ...base, bank: "amex", phase: "choose", options: ["Email", "Text message"], attention: true,

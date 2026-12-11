@@ -50,7 +50,7 @@ export function codeLengthPrompt(digits: number) {
 
 export const outcomes = {
   imported: "Imported your latest transactions.",
-  previewed: "Checked your accounts. Nothing changed in YNAB.",
+  previewed: "Checked your accounts. The budget was not changed.",
   canceled: "Canceled. Sync again when you’re ready.",
   manualStart: (streak: number) =>
     ` {bank} asked for a code ${streak} times in a row, so it now syncs only when you start it.`,
