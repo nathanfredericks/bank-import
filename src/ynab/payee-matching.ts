@@ -4,7 +4,7 @@ import { askModel, type Model } from "../shared/ai.ts";
 import type { Payee } from "./api.ts";
 
 const merchantsPerCall = 20;
-const callTimeoutMs = 30_000;
+const callTimeoutMs = 60_000;
 const totalTimeoutMs = 120_000;
 const payeeNameLimit = 200;
 
@@ -41,9 +41,10 @@ function instructions(payeeNames: string[]) {
   return (
     "Payees:\n" +
     payeeNames.map((name) => "* " + name).join("\n") +
-    "\n\nThe input is a JSON list of merchants. For each merchant, select the most similar " +
-    "payee to the merchant from the list. If no match is found, create a new payee in " +
-    "Title Case using the merchant. Answer with one payee per merchant, in the same order."
+    "\n\nThe input is a JSON list of merchants as a bank wrote them. For each merchant, select " +
+    "the payee from the list for the same business. If no payee is the same business, create a " +
+    "new payee: the business's common name in Title Case, without store numbers, locations, web " +
+    "domains or legal suffixes such as Inc. Answer with one payee per merchant, in the same order."
   );
 }
 

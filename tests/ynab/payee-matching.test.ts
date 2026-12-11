@@ -67,8 +67,8 @@ test("the prompt lists the payees first, then the Go instruction; merchants are 
   assert.equal(prompts.length, 1);
   const { instructions, input, store } = prompts[0]!;
   assert.ok(instructions.startsWith("Payees:\n* Tim Hortons\n* Shell\n\n"), instructions);
-  assert.match(instructions, /select the most similar payee to the merchant from the list/);
-  assert.match(instructions, /create a new payee in Title Case using the merchant/);
+  assert.match(instructions, /select the payee from the list for the same business/);
+  assert.match(instructions, /common name in Title Case, without store numbers, locations, web domains/);
   assert.deepEqual(JSON.parse(input), ["TIM HORTONS #12", "PIZZA PLACE"]);
   assert.equal(store, false);
 });
