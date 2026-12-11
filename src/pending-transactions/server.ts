@@ -1,11 +1,11 @@
 // Entry point: every 10 s, turns new purchase alert emails into pending YNAB transactions and sends a notice.
 import { S3Client } from "@aws-sdk/client-s3";
 import { setTimeout as wait } from "node:timers/promises";
-import { bankLabels } from "../shared/banks.ts";
 import { notificationsEnabled, notify } from "../shared/notify.ts";
 import { postJson, socket } from "../shared/sockets.ts";
 import type { PendingReply, PendingTransaction } from "../shared/sync-result.ts";
 import { loadConfig } from "./config.ts";
+import { purchaseNotice } from "./notice.ts";
 import { inbox } from "./inbox.ts";
 import { readAlert } from "./read-alert.ts";
 
@@ -17,19 +17,8 @@ async function createPending(transaction: PendingTransaction) {
     transaction,
   );
   if (!notificationsEnabled()) return;
-  const bank = bankLabels[transaction.bank];
-  const payee = reply?.payeeName ?? transaction.merchant ?? bank;
-  const amount = new Intl.NumberFormat("en-CA", {
-    style: "currency",
-    currency: "CAD",
-  }).format(-transaction.amountMilliunits / 1000);
   try {
-    await notify({
-      title: bank + " purchase approved",
-      message: amount + " at " + payee + " on your " + bank + " card.",
-      url: "ynab://",
-      urlTitle: "Open YNAB",
-    });
+    await notify(purchaseNotice(transaction, reply));
   } catch {
     console.error("Purchase notification could not be confirmed.");
   }

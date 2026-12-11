@@ -5,6 +5,7 @@ const budgetsUrl = "https://api.youneedabudget.com/v1/budgets/";
 
 const account = z.object({
   id: z.string(),
+  name: z.string(),
   balance: z.int(),
   closed: z.boolean(),
   deleted: z.boolean(),

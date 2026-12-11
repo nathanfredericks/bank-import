@@ -1,5 +1,5 @@
 // The list of connections: logo, name and one status line per bank. Each row opens the bank;
-// banks the owner starts also get an Import button on the row.
+// banks the owner starts also get a Sync now button on the row.
 import { bankIds, type BankId } from "../../../shared/banks";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,7 +107,7 @@ export function ConnectionList({
                         disabled={!online || locked}
                         onClick={() => onStart(id)}
                       >
-                        Import
+                        Sync now
                       </Button>
                     )}
                   </ItemActions>

@@ -28,8 +28,8 @@ export function modelFromEnv(env: NodeJS.ProcessEnv): Model | undefined {
 // The model service replied with a non-2xx HTTP status.
 export class ModelRequestFailed extends Error {
   readonly status: number;
-  constructor(status: number) {
-    super("Model request failed: HTTP " + status);
+  constructor(status: number, detail?: string) {
+    super("Model request failed: HTTP " + status + (detail ? ": " + detail : ""));
     this.status = status;
   }
 }
@@ -92,7 +92,18 @@ export async function askModel<T>(
         : { store: false }),
     }),
   });
-  if (!response.ok) throw new ModelRequestFailed(response.status);
+  if (!response.ok) {
+    let detail: string | undefined;
+    try {
+      const body = (await response.json()) as { error?: { message?: unknown } };
+      if (typeof body?.error?.message === "string" && body.error.message.trim()) {
+        detail = body.error.message.trim().slice(0, 300);
+      }
+    } catch {
+      // ignore non-JSON error bodies
+    }
+    throw new ModelRequestFailed(response.status, detail);
+  }
 
   const reply = responsesReply.safeParse(await response.json());
   if (!reply.success) throw new BadModelAnswer("Unexpected model reply");

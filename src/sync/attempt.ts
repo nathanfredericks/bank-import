@@ -260,6 +260,8 @@ export class Attempt {
         preview,
         codeStreak,
         manualStart: manualStart || undefined,
+        failStreak: 0,
+        lastSyncedAt: Date.now(),
         message:
           manualStart && !this.state.manualStart
             ? done + outcomes.manualStart(codeStreak)
@@ -304,6 +306,11 @@ export class Attempt {
           this.state.attention ||
           ["blocked", "credentials"].includes(failure.reason),
         retryAt: failure.retryAt,
+        // Only scheduled syncs count: the owner sees their own failures on the page.
+        failStreak:
+          this.state.source === "schedule"
+            ? (this.state.failStreak ?? 0) + 1
+            : this.state.failStreak,
       },
     );
   }

@@ -1,5 +1,5 @@
 {
   "accountMap": { "734d5360-4ba4-57e9-ab13-4581a4480d71": "budget-card" },
-  "accounts": [{ "id": "budget-card", "balance": 0, "closed": false, "deleted": false }],
+  "accounts": [{ "id": "budget-card", "name": "budget-card", "balance": 0, "closed": false, "deleted": false }],
   "importIds": { "budget-card": ["YNAB:-12340:2026-10-01:1", "YNAB:2430:2026-10-04:1"] }
 }

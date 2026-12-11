@@ -45,7 +45,7 @@ export function needsOwner(state: Status | undefined) {
   return isAsking(state) || state?.problem === "blocked" || state?.problem === "credentials";
 }
 
-// The owner may start this bank now (Import, Refresh, Reauthorize or Start again).
+// The owner may start this bank now (Sync now or Sync again).
 export function canStart(id: BankId, state: Status | undefined, now = Date.now()) {
   return (
     !!state &&
@@ -55,11 +55,41 @@ export function canStart(id: BankId, state: Status | undefined, now = Date.now()
   );
 }
 
-export function startLabel(id: BankId, state: Status) {
-  if (startsManually(id, state)) return "Import";
-  if (state.phase === "idle") return "Reauthorize";
-  if (state.phase === "done") return "Refresh";
-  return "Start again";
+export function startLabel(state: Status) {
+  return ["failed", "expired", "canceled"].includes(state.phase) ? "Sync again" : "Sync now";
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+function sameDay(a: Date, b: Date) {
+  return a.toDateString() === b.toDateString();
+}
+
+// How long ago the last sync finished: "just now", "25 minutes ago", "2 hours ago", "yesterday",
+// then the date ("Dec 8").
+export function syncedAgo(state: Status | undefined, now = Date.now()) {
+  if (!state?.lastSyncedAt) return undefined;
+  const elapsed = Math.max(0, now - state.lastSyncedAt);
+  if (elapsed < MINUTE) return "just now";
+  if (elapsed < HOUR) return relative.format(-Math.floor(elapsed / MINUTE), "minute");
+  if (elapsed < DAY) return relative.format(-Math.floor(elapsed / HOUR), "hour");
+  const then = new Date(state.lastSyncedAt);
+  if (sameDay(then, new Date(now - DAY))) return "yesterday";
+  return then.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+// When the last sync finished, for the detail: "today at 2:14 PM", "yesterday at 4:00 AM",
+// "Dec 8 at 4:00 AM".
+export function syncedAt(state: Status | undefined, now = Date.now()) {
+  if (!state?.lastSyncedAt) return undefined;
+  const then = new Date(state.lastSyncedAt);
+  const time = then.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (sameDay(then, new Date(now))) return "today at " + time;
+  if (sameDay(then, new Date(now - DAY))) return "yesterday at " + time;
+  return then.toLocaleDateString([], { month: "short", day: "numeric" }) + " at " + time;
 }
 
 // The one status line under a bank's name in the list.
@@ -70,31 +100,31 @@ export function rowStatus(
 ): { text: string; tone: Tone } {
   if (!state) {
     return online
-      ? { text: "Connection unavailable", tone: "problem" }
+      ? { text: "Not running", tone: "neutral" }
       : { text: "Reconnecting", tone: "neutral" };
   }
   switch (state.phase) {
     case "code":
-      return { text: "Needs your code", tone: "attention" };
     case "choose":
-      return { text: "Needs your choice", tone: "attention" };
+      return { text: "Waiting for you", tone: "attention" };
     case "working":
     case "fetching":
       return { text: state.message || "Starting", tone: "busy" };
     case "failed":
-      return { text: "Import paused", tone: "problem" };
+      return { text: "Sync failed", tone: "problem" };
     case "expired":
-      return { text: "Session timed out", tone: "problem" };
+      return { text: "Sync timed out", tone: "problem" };
     case "canceled":
       return { text: "Canceled", tone: "neutral" };
-    case "done":
-      return state.preview
-        ? { text: "Preview complete", tone: "good" }
-        : { text: "Up to date", tone: "good" };
+    case "done": {
+      const ago = syncedAgo(state);
+      const word = state.preview ? "Checked" : "Synced";
+      return { text: ago ? word + " " + ago : word, tone: "neutral" };
+    }
     case "idle":
       return startsManually(id, state)
-        ? { text: "Starts when you import", tone: "neutral" }
-        : { text: "Not connected yet", tone: "neutral" };
+        ? { text: "Syncs when you start it", tone: "neutral" }
+        : { text: "Never synced", tone: "neutral" };
   }
 }
 
@@ -111,24 +141,23 @@ export function heading(state: Status, opening: boolean) {
       return "Check your phone";
     }
     case "working":
-      return "Importing";
     case "fetching":
-      return "Importing";
+      return "Syncing";
     case "done":
-      return state.preview ? "Preview complete" : "Import complete";
+      return state.preview ? "Checked" : "Synced";
     case "failed":
-      return "Import paused";
+      return "Sync failed";
     case "expired":
-      return "Session timed out";
+      return "Sync timed out";
     case "canceled":
       return "Canceled";
     case "idle":
-      return "Ready";
+      return "Ready to sync";
   }
 }
 
-// Banks the header's "Refresh all" starts: any that can start and isn't waiting on the owner.
-export function refreshable(states: Statuses, now = Date.now()) {
+// Banks the header's "Sync all" starts: any that can start and isn't waiting on the owner.
+export function syncable(states: Statuses, now = Date.now()) {
   return bankIds.filter((id) => {
     const state = states[id];
     return canStart(id, state, now) && !needsOwner(state);

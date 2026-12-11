@@ -263,6 +263,7 @@ test("writes enabled", async (t) => {
       }),
     });
     assert.ok(ok(reply), "status " + reply.status);
+    assert.equal(JSON.parse(reply.body).accountName, "ynab-bmo-chequing");
     const [transaction, ...others] = created(ynabService.newRequests());
     assert.deepEqual(others, []);
     assert.ok(transaction);

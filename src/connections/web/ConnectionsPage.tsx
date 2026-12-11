@@ -104,6 +104,11 @@ function ConnectionsPage() {
   const nextRetry = Math.min(
     ...Object.values(states).map((s) => (s?.retryAt && s.retryAt > Date.now() ? s.retryAt : Infinity)),
   );
+  // Re-render every minute so "Synced 25 minutes ago" stays true.
+  useEffect(() => {
+    const timer = setInterval(() => refreshTime((t) => t + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (!Number.isFinite(nextRetry)) return;
     const timer = setTimeout(() => refreshTime((t) => t + 1), nextRetry - Date.now() + 1);
@@ -131,7 +136,7 @@ function ConnectionsPage() {
         if (pending || !command(s, type, answer)) return;
         setPending({ bank: s.bank, revision: s.revision, type });
       }}
-      onRefreshAll={(banks) => {
+      onSyncAll={(banks) => {
         for (const id of banks) {
           const s = states[id];
           if (s) command(s, "start");

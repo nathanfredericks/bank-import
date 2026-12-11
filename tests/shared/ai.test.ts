@@ -77,3 +77,20 @@ test("OpenAI requests set store: false and send no provider object", async (t) =
   assert.equal(body.provider, undefined);
   assert.deepEqual(body.reasoning, { effort: "high" });
 });
+
+test("non-2xx responses include the provider error message", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: { message: "No endpoints found matching your data policy" } }, { status: 404 }),
+  );
+  await assert.rejects(
+    () =>
+      askModel(modelFromEnv({ AI_API_KEY: "key" })!, {
+        name: "check",
+        instructions: "Say ok.",
+        input: "hello",
+        jsonSchema: { type: "object" },
+        answer: z.object({ ok: z.boolean() }),
+      }),
+    /Model request failed: HTTP 404: No endpoints found matching your data policy/,
+  );
+});

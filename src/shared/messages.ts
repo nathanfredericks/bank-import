@@ -11,11 +11,14 @@
 // - "{bank}" stands for the bank's name; the sync fills it in (see fillBank), so every message
 //   names the bank the same way.
 // - Curly apostrophes (’), US spelling, no ampersands, no "please".
+// - "Sync" is the word for a run (Sync now, Sync again, Synced 2 hours ago); "import" means
+//   writing to YNAB.
+// - No text separators (·, •, |, dashes between fragments). Each fact is its own sentence or line.
 
 export const progressSteps = {
   starting: "Starting",
   waitingForBrowser: "Waiting for the browser",
-  opening: "Opening the bank",
+  opening: "Connecting",
   signingIn: "Signing in",
   sendingCode: "Sending your code",
   checkingCode: "Checking your code",
@@ -48,55 +51,56 @@ export function codeLengthPrompt(digits: number) {
 export const outcomes = {
   imported: "Imported your latest transactions.",
   previewed: "Checked your accounts. Nothing changed in YNAB.",
-  canceled: "Canceled. Start again when you’re ready.",
+  canceled: "Canceled. Sync again when you’re ready.",
   manualStart: (streak: number) =>
-    ` {bank} asked for a code ${streak} times in a row, so it now imports only when you start it.`,
+    ` {bank} asked for a code ${streak} times in a row, so it now syncs only when you start it.`,
 } as const;
 
 export const failures = {
   // The sync itself
-  bankTimedOut: "{bank} took too long to respond. Start again in a few minutes.",
-  ownerTimedOut: "The session timed out while it waited for you. Start again when you’re ready.",
-  restarted: "Bank Import restarted during this sync. Start again to finish it.",
-  stoppedAfterSignIn: "The import stopped after signing in to {bank}. Start again to retry.",
-  stoppedBeforeSignIn: "Couldn’t connect to {bank}. Start again to retry.",
-  checkYnab: "{bank} worked, but YNAB didn’t confirm the import. Check YNAB before you start again.",
+  bankTimedOut: "{bank} took too long to respond. Sync again in a few minutes.",
+  ownerTimedOut: "The session timed out while it waited for you. Sync again when you’re ready.",
+  restarted: "Bank Import restarted during this sync. Sync again to finish it.",
+  stoppedAfterSignIn: "The sync stopped after signing in to {bank}. Sync again to retry.",
+  stoppedBeforeSignIn: "Couldn’t connect to {bank}. Sync again to retry.",
+  checkYnab: "{bank} worked, but YNAB didn’t confirm the import. Check YNAB before you sync again.",
   // Signing in
-  loginRejected: "{bank} didn’t accept the saved login. Update the saved login, then start again.",
-  loginMissing: "The saved login for {bank} is missing. Add it to the settings, then start again.",
-  actionAtBank: "{bank} needs you to sign in on its website first. Open {bank}, then start again.",
-  securityCheck: "{bank} asked for a security check in the browser. Open {bank} and sign in there once, then start again.",
-  sessionExpired: "Your {bank} session expired. Start again to sign in.",
+  loginRejected: "{bank} didn’t accept the saved login. Update the saved login, then sync again.",
+  loginMissing: "The saved login for {bank} is missing. Add it to the settings, then sync again.",
+  actionAtBank: "{bank} needs you to sign in on its website first. Open {bank}, then sync again.",
+  securityCheck: "{bank} asked for a security check in the browser. Open {bank} and sign in there once, then sync again.",
+  sessionExpired: "Your {bank} session expired. Sync again to sign in.",
   pageChanged: "{bank} changed its sign-in page. Bank Import needs an update before it can sign in.",
-  unknownPage: "{bank} opened a page Bank Import doesn’t recognize. Open {bank} to check your account, then start again.",
-  unreachable: "Couldn’t reach {bank}. Check the network, then start again.",
+  unknownPage: "{bank} opened a page Bank Import doesn’t recognize. Open {bank} to check your account, then sync again.",
+  unreachable: "Couldn’t reach {bank}. Check the network, then sync again.",
   // Codes
   noCodeMethod: "{bank} didn’t offer a way to get a code that Bank Import supports. Open {bank} to check your account.",
-  codeNotSent: "{bank} didn’t send a code. Start again in a few minutes.",
-  codeRejected: "{bank} didn’t accept the code. Start again to get a new one.",
-  codeExpired: "The code expired. Start again to get a new one.",
+  codeNotSent: "{bank} didn’t send a code. Sync again in a few minutes.",
+  codeRejected: "{bank} didn’t accept the code. Sync again to get a new one.",
+  codeExpired: "The code expired. Sync again to get a new one.",
   // Reading
-  throttled: "{bank} asked Bank Import to wait before trying again. Start again later.",
-  declined: "{bank} blocked this request. Open {bank} to check your account, then start again.",
-  bankError: "{bank} couldn’t complete the request. Start again in a few minutes.",
-  unexpectedReply: "{bank} replied in a way Bank Import doesn’t recognize. Start again, and check the server log if it keeps happening.",
+  throttled: "{bank} asked Bank Import to wait before trying again. Sync again later.",
+  declined: "{bank} blocked this request. Open {bank} to check your account, then sync again.",
+  bankError: "{bank} couldn’t complete the request. Sync again in a few minutes.",
+  unexpectedReply: "{bank} replied in a way Bank Import doesn’t recognize. Sync again, and check the server log if it keeps happening.",
   incomplete: "{bank} sent account details Bank Import doesn’t recognize. Check the server log.",
   accountsDiffer: "{bank} listed different accounts than the settings expect. Check the account settings.",
-  requestFailed: "A request to {bank} didn’t finish. Start again in a few minutes.",
+  requestFailed: "A request to {bank} didn’t finish. Sync again in a few minutes.",
   // The bank browser
-  browserClosed: "The bank browser closed during the sync. Start again.",
-  browserBusy: "The bank browser is busy. Start again in a few minutes.",
-  browserLicense: "CloakBrowser refused its license key. Check CLOAKBROWSER_LICENSE_KEY, then start again.",
+  browserClosed: "The bank browser closed during the sync. Sync again.",
+  browserBusy: "The bank browser is busy. Sync again in a few minutes.",
+  browserLicense: "CloakBrowser refused its license key. Check CLOAKBROWSER_LICENSE_KEY, then sync again.",
   // A step that failed for an unknown reason: "Couldn’t read your transactions at BMO. …"
   step: (what: string) =>
-    `Couldn’t ${what} at {bank}. Start again, and check the server log if it keeps happening.`,
+    `Couldn’t ${what} at {bank}. Sync again, and check the server log if it keeps happening.`,
 } as const;
 
 // Notifications: titles are fragments with no period; bodies are sentences.
 export const alerts = {
   needsCodeTitle: "{bank} needs a code",
   needsCode: "Open Bank Import to finish signing in when you’re ready.",
-  pausedTitle: "{bank} imports are paused",
+  pausedTitle: "{bank} syncs are paused",
+  failingTitle: (streak: number) => `{bank} sync failed ${streak} times in a row`,
   attentionTitle: "{bank} needs attention",
   attention: "Open Bank Import to check the connection.",
   manyTitle: (count: number) => `${count} connections need attention`,

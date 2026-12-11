@@ -6,9 +6,9 @@
     "760f1580-8ea2-5815-b877-0a01245b438f": null
   },
   "accounts": [
-    { "id": "growth", "closed": false, "deleted": false, "balance": 1500 },
-    { "id": "income", "closed": false, "deleted": false, "balance": 3000 },
-    { "id": "steady", "closed": false, "deleted": false, "balance": 1000 }
+    { "id": "growth", "name": "growth", "closed": false, "deleted": false, "balance": 1500 },
+    { "id": "income", "name": "income", "closed": false, "deleted": false, "balance": 3000 },
+    { "id": "steady", "name": "steady", "closed": false, "deleted": false, "balance": 1000 }
   ],
   "adjustmentPayeeId": "adjustment",
   "payees": [{ "id": "adjustment", "name": "Market Value Change", "deleted": false, "transfer_account_id": null }],

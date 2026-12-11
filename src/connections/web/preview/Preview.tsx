@@ -11,7 +11,7 @@ import type { ScreenSource } from "@/views/LiveView";
 const base = { attempt: "a", revision: 1, connected: false, attention: false, source: "owner" } as const;
 
 const progressSteps = [
-  "Opening the bank",
+  "Connecting",
   "Signing in",
   "Checking your code",
   "Reading accounts",
@@ -19,35 +19,43 @@ const progressSteps = [
   "Checking with YNAB",
 ];
 
+// Tangerine has no status, so it shows as not running.
 function fixtures(step: number): Statuses {
+  const now = Date.now();
   return {
     bmo: {
       ...base, bank: "bmo", phase: "code", method: "Text message", digits: 6,
       message: "Enter the 6-digit code BMO sent to your phone.", attention: true,
+      lastSyncedAt: now - 2 * HOUR,
     },
     "rogers-bank": {
-      ...base, bank: "rogers-bank", phase: "done", connected: true, source: "schedule",
-      message: "Imported 4 new transactions.",
-    },
-    "eq-bank": { ...base, bank: "eq-bank", phase: "idle", message: "" },
-    nbdb: {
-      ...base, bank: "nbdb", phase: step >= 3 ? "fetching" : "working", connected: step >= 3,
+      ...base, bank: "rogers-bank", phase: step >= 3 ? "fetching" : "working", connected: step >= 3,
       source: "schedule", message: progressSteps[step % progressSteps.length]!,
+      lastSyncedAt: now - 4 * HOUR,
+    },
+    "eq-bank": {
+      ...base, bank: "eq-bank", phase: "done", connected: true,
+      message: "Imported your latest transactions.", lastSyncedAt: now - 3 * DAY,
+    },
+    nbdb: {
+      ...base, bank: "nbdb", phase: "failed", problem: "unavailable", source: "schedule", failStreak: 3,
+      message: "Couldn’t find the sign-in page at NBDB. Sync again, and check the server log if it keeps happening.",
+      lastSyncedAt: now - 2 * DAY,
     },
     questrade: {
       ...base, bank: "questrade", phase: "done", connected: true, preview: true, source: "schedule",
-      message: "Checked your accounts. Nothing changed in YNAB.",
-    },
-    tangerine: {
-      ...base, bank: "tangerine", phase: "failed", problem: "blocked", attention: true,
-      message: "Tangerine needs you to sign in on its website first. Open Tangerine, then start again.",
+      message: "Checked your accounts. Nothing changed in YNAB.", lastSyncedAt: now - 25 * MINUTE,
     },
     amex: {
       ...base, bank: "amex", phase: "choose", options: ["Email", "Text message"], attention: true,
       message: "Choose where American Express Canada sends your code.",
     },
-  } satisfies Record<BankId, Status>;
+  } satisfies Statuses;
 }
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 // Draws a pretend bank sign-in page that redraws once a second, like a live screen.
 const fakeScreen: ScreenSource = (canvas, firstFrame) => {
@@ -98,7 +106,7 @@ function Preview() {
       bank={bank}
       screen={(id) => (id === "questrade" ? undefined : fakeScreen)}
       onSend={(s, type, value) => console.log("send", s.bank, type, value)}
-      onRefreshAll={(banks) => console.log("refresh", banks)}
+      onSyncAll={(banks) => console.log("sync", banks)}
       onBack={() => (history.replaceState(null, "", location.pathname + location.search), setBank(undefined))}
     />
   );

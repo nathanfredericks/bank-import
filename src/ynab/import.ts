@@ -1,7 +1,7 @@
 // Previews or imports a sync result into YNAB, and creates pending transactions.
 import type { BankId } from "../shared/banks.ts";
 import { halifaxDate } from "../shared/dates.ts";
-import type { PendingTransaction, SyncResult } from "../shared/sync-result.ts";
+import type { PendingReply, PendingTransaction, SyncResult } from "../shared/sync-result.ts";
 import { matchAccounts } from "./accounts.ts";
 import { YnabApi, type SaveTransaction } from "./api.ts";
 import type { Config } from "./config.ts";
@@ -28,8 +28,12 @@ export async function importSyncResult(config: Config, bank: BankId, result: Syn
 }
 
 // Creates one unapproved, uncleared transaction without an import ID, so YNAB can match it to
-// the bank's posted one later. Returns the payee name used, or null when the alert has no merchant.
-export async function createPendingTransaction(config: Config, pending: PendingTransaction) {
+// the bank's posted one later. Returns the payee name used (null when the alert has no merchant)
+// and the YNAB account's name, for the purchase notice.
+export async function createPendingTransaction(
+  config: Config,
+  pending: PendingTransaction,
+): Promise<PendingReply> {
   const settings = config.banks[pending.bank];
   if (!settings) throw new Error("No YNAB account map for " + pending.bank);
   if (!Object.values(settings.accountMap).includes(pending.accountId)) {
@@ -50,12 +54,12 @@ export async function createPendingTransaction(config: Config, pending: PendingT
   };
   if (!pending.merchant) {
     await api.createTransactions([transaction]);
-    return null;
+    return { payeeName: null, accountName: account.name };
   }
   const merchant = pending.merchant.slice(0, 200);
   const payeeName = (await payeeNames(config, api, [merchant])).get(merchant) ?? merchant;
   await api.createTransactions([{ ...transaction, payee_name: payeeName }]);
-  return payeeName;
+  return { payeeName, accountName: account.name };
 }
 
 async function planImport(config: Config, bank: BankId, result: SyncResult) {
@@ -87,7 +91,10 @@ async function withPayeeNames(config: Config, api: YnabApi, transactions: SaveTr
 // Merchant → payee name from the model. Empty when no model is set or YNAB's payees can't be
 // read; callers then keep the bank's wording.
 async function payeeNames(config: Config, api: YnabApi, merchants: string[]) {
-  if (!config.model) return new Map<string, string>();
+  if (!config.model) {
+    console.warn("Payee matching kept the bank's wording: AI_API_KEY is not set for the YNAB writer.");
+    return new Map<string, string>();
+  }
   let payees;
   try {
     payees = await api.payees();

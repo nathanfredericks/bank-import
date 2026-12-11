@@ -1,8 +1,9 @@
-// Pushover notices when a connection needs attention on the connections page: a code during a scheduled sync, or a login problem.
+// Pushover notices when a connection needs attention on the connections page: a code during a
+// scheduled sync, a login problem, or scheduled syncs that keep failing.
 import { alerts, fillBank } from "../shared/messages.ts";
 import { z } from "zod";
 import { bankIds, bankLabels, type BankId } from "../shared/banks.ts";
-import type { Status } from "../shared/connection-status.ts";
+import { failStreakLimit, type Status } from "../shared/connection-status.ts";
 import { notificationsEnabled, notify } from "../shared/notify.ts";
 import { readJson, writeJson } from "../shared/state.ts";
 
@@ -45,6 +46,16 @@ function issueFor(state: Status): Issue | undefined {
       title: fillBank(alerts.pausedTitle, label),
       message: state.message,
       urlTitle: "View issue",
+    };
+  }
+  if (
+    (state.phase === "failed" || state.phase === "expired") &&
+    (state.failStreak ?? 0) >= failStreakLimit
+  ) {
+    return {
+      title: fillBank(alerts.failingTitle(state.failStreak ?? failStreakLimit), label),
+      message: state.message,
+      urlTitle: "View connection",
     };
   }
 }

@@ -55,6 +55,8 @@ const sharedFields = {
   retryAt: z.number().optional(),
   codeStreak: z.int().nonnegative().optional(),
   manualStart: z.boolean().optional(),
+  failStreak: z.int().nonnegative().optional(),
+  lastSyncedAt: z.number().optional(),
 };
 const statusSchema = z.discriminatedUnion("phase", [
   z.object({

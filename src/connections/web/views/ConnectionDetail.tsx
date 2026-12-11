@@ -22,6 +22,7 @@ import {
   isBusy,
   retryTime,
   startLabel,
+  syncedAt,
 } from "@/lib/model";
 import { BankLogo, bankName, bankSites } from "./bank-meta";
 import { CodeForm } from "./CodeForm";
@@ -59,18 +60,26 @@ export function ConnectionDetail({
           <CardTitle>
             <h2 className="truncate">{name}</h2>
           </CardTitle>
-          {state?.source && isActive(state) && (
+          {state?.source && isActive(state) ? (
             <CardDescription>
               {state.source === "owner" ? "Started by you" : "Started on schedule"}
             </CardDescription>
+          ) : (
+            syncedAt(state) && <CardDescription>Last synced {syncedAt(state)}</CardDescription>
           )}
         </div>
       </CardHeader>
       {!online || !state ? (
         <CardContent>
           <div role="status" className="flex items-center gap-3 text-sm text-muted-foreground">
-            <Spinner />
-            {online ? "This connection isn’t running right now." : "Reconnecting to Bank Import"}
+            {online ? (
+              "This bank isn’t running. Start its container to sync it."
+            ) : (
+              <>
+                <Spinner />
+                Reconnecting to Bank Import
+              </>
+            )}
           </div>
         </CardContent>
       ) : (
@@ -153,7 +162,7 @@ function Body({
         <CardFooter className="flex flex-wrap gap-2">
           {resting && !opening && (startable || waitUntil) && (
             <StartButton
-              label={startLabel(bank, state)}
+              label={startLabel(state)}
               waitUntil={waitUntil}
               disabled={sent}
               onClick={() => onSend(state, "start")}
@@ -229,7 +238,7 @@ function StartButton({
           <Button disabled>{label}</Button>
         </span>
       </TooltipTrigger>
-      <TooltipContent>The bank asked to wait. Try again after {waitUntil}.</TooltipContent>
+      <TooltipContent>The bank asked to wait. Sync again after {waitUntil}.</TooltipContent>
     </Tooltip>
   );
 }

@@ -16,7 +16,7 @@ import {
 const source = "734d5360-4ba4-57e9-ab13-4581a4480d71";
 const otherSource = "e00dda17-ab80-5937-b57b-35ef75e6af0c";
 const date = "2026-11-22";
-const account = { id: "target", balance: 500, closed: false, deleted: false };
+const account = { id: "target", name: "Rogers World Elite Mastercard", balance: 500, closed: false, deleted: false };
 const payees = [
   { id: "market", name: "Market", transfer_account_id: null, deleted: false },
   { id: "adjust", name: "Adjustment", transfer_account_id: null, deleted: false },
@@ -229,10 +229,10 @@ test("without a model, or when it fails, imports keep the bank's description", a
   assert.deepEqual(mock.writes.map((tx) => tx.payee_name), [row.description, row.description]);
 });
 
-test("a pending transaction uses the matched payee and returns its name", async (t) => {
+test("a pending transaction uses the matched payee and returns it with the account's name", async (t) => {
   const mock = setup(t);
-  const payeeName = await createPendingTransaction(loadConfig(env), { ...purchase, merchant: row.description });
-  assert.equal(payeeName, "Market");
+  const reply = await createPendingTransaction(loadConfig(env), { ...purchase, merchant: row.description });
+  assert.deepEqual(reply, { payeeName: "Market", accountName: "Rogers World Elite Mastercard" });
   assert.deepEqual(mock.writes, [
     { account_id: "target", date, amount: -900, approved: false, cleared: "uncleared", payee_name: "Market" },
   ]);
@@ -241,7 +241,7 @@ test("a pending transaction uses the matched payee and returns its name", async 
 test("a pending transaction keeps the merchant when matching fails", async (t) => {
   const mock = setup(t);
   mock.modelAnswer = () => Response.json({ output: [] });
-  const payeeName = await createPendingTransaction(loadConfig(env), { ...purchase, merchant: row.description });
+  const { payeeName } = await createPendingTransaction(loadConfig(env), { ...purchase, merchant: row.description });
   assert.equal(payeeName, row.description);
   assert.equal(mock.writes[0]?.payee_name, row.description);
 });
@@ -259,7 +259,10 @@ test("an amount-only pending transaction has no import ID or payee and is posted
 
 test("an amount-only pending transaction returns no payee name", async (t) => {
   setup(t);
-  assert.equal(await createPendingTransaction(loadConfig(env), purchase), null);
+  assert.deepEqual(await createPendingTransaction(loadConfig(env), purchase), {
+    payeeName: null,
+    accountName: "Rogers World Elite Mastercard",
+  });
 });
 
 test("a duplicate import acknowledgement is success, an empty one fails", async (t) => {

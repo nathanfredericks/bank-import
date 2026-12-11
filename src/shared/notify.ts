@@ -17,6 +17,8 @@ export async function notify(notice: {
   message: string;
   url: string;
   urlTitle: string;
+  priority?: number;
+  sound?: string;
 }) {
   const keys = credentials();
   if (!keys) throw new Error("Notifications are not configured");
@@ -30,6 +32,8 @@ export async function notify(notice: {
       message: notice.message,
       url: notice.url,
       url_title: notice.urlTitle,
+      ...(notice.priority !== undefined && { priority: String(notice.priority) }),
+      ...(notice.sound && { sound: notice.sound }),
     }),
   });
   if (!response.ok) throw new Error("Notification delivery failed");

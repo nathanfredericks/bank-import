@@ -43,9 +43,14 @@ export type Status = {
   // schedule and imports only when the owner starts it, like EQ Bank (manualStart).
   codeStreak?: number;
   manualStart?: boolean;
+  // Scheduled syncs in a row that failed. At failStreakLimit the owner gets a notice.
+  failStreak?: number;
+  // When the last sync finished (epoch ms).
+  lastSyncedAt?: number;
 } & PhaseState;
 
 export const codeStreakLimit = 3;
+export const failStreakLimit = 3;
 
 export type Command =
   | { type: "start" | "cancel"; attempt: string; revision: number }

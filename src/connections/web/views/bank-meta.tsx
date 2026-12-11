@@ -37,7 +37,7 @@ export function BankLogo({ bank, className }: { bank: BankId; className?: string
       alt=""
       width={40}
       height={40}
-      className={cn("size-10 shrink-0 rounded-md border bg-white object-contain", className)}
+      className={cn("size-10 shrink-0 rounded-md object-contain", className)}
     />
   );
 }

@@ -376,3 +376,32 @@ test("messages follow the style guide: fixed steps, named bank, code length in t
   await turn();
   assert.equal(attempt.state.message, outcomes.imported);
 });
+
+test("failed scheduled syncs count up, owner-started ones don't, and a finished sync resets the count", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_700_000_000_000 });
+  let fail = true;
+  const attempt = new Attempt({
+    bank: "nbdb",
+    run: async () => {
+      if (fail) throw new ConnectionError("unavailable", failures.bankError);
+    },
+    publish: () => {},
+  });
+  attempt.start("schedule");
+  await turn();
+  attempt.start("schedule");
+  await turn();
+  assert.equal(attempt.state.phase, "failed");
+  assert.equal(attempt.state.failStreak, 2);
+
+  attempt.start("owner");
+  await turn();
+  assert.equal(attempt.state.failStreak, 2);
+
+  fail = false;
+  attempt.start("schedule");
+  await turn();
+  assert.equal(attempt.state.phase, "done");
+  assert.equal(attempt.state.failStreak, 0);
+  assert.equal(attempt.state.lastSyncedAt, 1_700_000_000_000);
+});

@@ -13,7 +13,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   defaultBank,
   isActive,
-  refreshable,
+  syncable,
   type Pending,
   type Statuses,
 } from "@/lib/model";
@@ -30,17 +30,17 @@ export type AppProps = {
   pending?: Pending;
   screen: (bank: BankId) => ScreenSource | undefined;
   onSend: (state: Status, type: Command["type"], answer?: string) => void;
-  onRefreshAll: (banks: BankId[]) => void;
+  onSyncAll: (banks: BankId[]) => void;
   onBack: () => void;
 };
 
 export function App(props: AppProps) {
-  const { states, online, bank, pending, screen, onSend, onRefreshAll, onBack } = props;
+  const { states, online, bank, pending, screen, onSend, onSyncAll, onBack } = props;
   const wide = useMedia("(min-width: 64rem)");
   const extraWide = useMedia("(min-width: 80rem)");
   const shown = bank ?? (wide ? defaultBank(states) : undefined);
   const sent = Boolean(pending);
-  const toRefresh = refreshable(states);
+  const toSync = syncable(states);
 
   const list = (
     <div className="flex flex-col gap-6">
@@ -95,8 +95,8 @@ export function App(props: AppProps) {
       <div className="min-h-dvh bg-muted/40 dark:bg-background">
         <AppHeader
           online={online}
-          refreshCount={toRefresh.length}
-          onRefreshAll={() => onRefreshAll(toRefresh)}
+          syncCount={toSync.length}
+          onSyncAll={() => onSyncAll(toSync)}
         />
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
           {wide ? (
@@ -112,7 +112,7 @@ export function App(props: AppProps) {
                     </EmptyMedia>
                     <EmptyTitle>Everything’s quiet</EmptyTitle>
                     <EmptyDescription>
-                      Choose a bank to see its last import or start a new one.
+                      Choose a bank to see its last sync or start a new one.
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>

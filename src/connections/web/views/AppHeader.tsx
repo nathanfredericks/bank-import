@@ -1,4 +1,4 @@
-// The top bar: the app name, whether the page is connected, and Refresh all.
+// The top bar: the app name, whether the page is connected, and Sync all.
 import { LandmarkIcon, RefreshCwIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,12 +6,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 export function AppHeader({
   online,
-  refreshCount,
-  onRefreshAll,
+  syncCount,
+  onSyncAll,
 }: {
   online: boolean;
-  refreshCount: number;
-  onRefreshAll: () => void;
+  syncCount: number;
+  onSyncAll: () => void;
 }) {
   return (
     <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/70">
@@ -30,17 +30,17 @@ export function AppHeader({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!online || refreshCount === 0}
-                onClick={onRefreshAll}
+                disabled={!online || syncCount === 0}
+                onClick={onSyncAll}
               >
                 <RefreshCwIcon aria-hidden="true" />
-                <span>Refresh all</span>
+                <span>Sync all</span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {refreshCount === 0
-                ? "Nothing to refresh right now"
-                : `Starts ${refreshCount === 1 ? "1 bank" : refreshCount + " banks"}, one at a time`}
+              {syncCount === 0
+                ? "Nothing to sync right now"
+                : `Syncs ${syncCount === 1 ? "1 bank" : syncCount + " banks"}, one at a time`}
             </TooltipContent>
           </Tooltip>
         </div>

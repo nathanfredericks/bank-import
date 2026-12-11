@@ -15,6 +15,9 @@ import { loadConfig } from "./config.ts";
 import { createPendingTransaction, importSyncResult, previewImport } from "./import.ts";
 
 const config = loadConfig(process.env);
+if (!config.model) {
+  console.warn("Payee matching is off: AI_API_KEY is not set for the YNAB writer.");
+}
 
 // POST /snapshot: the body is the bank's sync result.
 async function importFrom(bank: BankId, body: unknown): Promise<ImportReply> {
@@ -31,7 +34,7 @@ async function importFrom(bank: BankId, body: unknown): Promise<ImportReply> {
 async function createPending(body: unknown): Promise<PendingReply> {
   if (!config.writeEnabled) throw new Error("YNAB writes are disabled");
   const pending = pendingTransactionSchema.parse(body);
-  return { payeeName: await createPendingTransaction(config, pending) };
+  return createPendingTransaction(config, pending);
 }
 
 type Handler = (body: unknown) => Promise<unknown>;
