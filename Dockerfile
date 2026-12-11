@@ -7,6 +7,13 @@ COPY src/connections/web/ src/connections/web/
 COPY src/shared/banks.ts src/shared/connection-status.ts src/shared/
 RUN cd src/connections/web && npm run typecheck && npm run build
 
+FROM node:24.22.1-bookworm-slim AS dependencies
+WORKDIR /app
+COPY package*.json ./
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y python3 make g++ \
+    && npm_config_nodedir=/usr/local npm ci --omit=dev
+
 FROM node:24.22.1-bookworm-slim
 # CloakBrowser's patched Chromium is downloaded at build time with the licence key passed
 # as a build secret: docker build --secret id=cloak_license,src=$HOME/.cloakbrowser/license.key
@@ -15,9 +22,9 @@ FROM node:24.22.1-bookworm-slim
 ENV CLOAKBROWSER_CACHE_DIR=/opt/cloakbrowser \
     CLOAKBROWSER_AUTO_UPDATE=false
 WORKDIR /app
+COPY --from=dependencies /app/node_modules/ ./node_modules/
 COPY package*.json ./
-RUN npm ci --omit=dev \
-    && npx playwright-core install-deps chromium \
+RUN npx playwright-core install-deps chromium \
     && apt-get update \
     && apt-get install --no-install-recommends -y xauth xvfb ffmpeg \
     && rm -rf /var/lib/apt/lists/*
