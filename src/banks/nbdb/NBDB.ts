@@ -118,10 +118,7 @@ export class NBDB extends BrowserBank {
     const methods = methodChoice(this.page);
     const code = codeField(this.page);
 
-    let screen = await this.waitForScreen(
-      { login, methods, code },
-      { summary: isSummary },
-    ).catch((error: unknown) => {
+    let screen = await this.firstScreen({ login, methods, code }).catch((error: unknown) => {
       // A rejected saved session falls through to the sign-in form; it is fatal only if none appears.
       if (this.recorded(isRejectedSession)) {
         throw new ConnectionError("expired", failures.sessionExpired, {
@@ -144,6 +141,27 @@ export class NBDB extends BrowserBank {
     }
     if (screen === "code") return this.enterCode(method);
     return screen;
+  }
+
+  // The first screen after the home page opens. On a scheduled sync a day after the last one,
+  // the home page once showed none of them in 45 s; it is reloaded once before that fails,
+  // and what it showed is logged.
+  private async firstScreen<Name extends string>(screens: Record<Name, Locator>) {
+    try {
+      return await this.waitForScreen(screens, { summary: isSummary });
+    } catch (error) {
+      if (error instanceof ConnectionError || this.signal.aborted) throw error;
+      console.warn(
+        JSON.stringify({
+          event: "bank_screen_retry",
+          bank: this.bank,
+          screen: await this.describeScreen(),
+        }),
+      );
+      const since = this.mark();
+      await this.openHome();
+      return this.waitForScreen(screens, { summary: isSummary, since });
+    }
   }
 
   private async signIn() {

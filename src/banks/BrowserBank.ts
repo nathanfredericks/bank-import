@@ -24,6 +24,7 @@ export type Endpoint =
   | "activity";
 
 type Match = (response: Response) => boolean;
+type Screen = { title: string; elements: string[] };
 
 // A visible reCAPTCHA challenge frame (Google, Enterprise or recaptcha.net). The invisible
 // anchor frame is on every page and is ignored.
@@ -196,7 +197,7 @@ export abstract class BrowserBank extends Bank {
       this.signal.throwIfAborted();
       return result;
     } catch (error) {
-      const failure = this.failure(error);
+      const failure = this.failure(error, await this.describeScreen());
       await this.saveScreenshot(error);
       throw failure;
     } finally {
@@ -327,7 +328,7 @@ export abstract class BrowserBank extends Bank {
 
   // The error a failed sync reports, logged with the stage and status codes. Never logs
   // Error objects, addresses, headers or bodies.
-  private failure(error: unknown) {
+  private failure(error: unknown, screen?: Screen) {
     const cause: unknown = this.flow.signal.reason;
     const timedOut =
       cause instanceof ConnectionError && cause.reason === "expired";
@@ -353,11 +354,12 @@ export abstract class BrowserBank extends Bank {
     this.logFailure(
       kind,
       failure instanceof ConnectionError ? failure.reason : undefined,
+      screen,
     );
     return failure;
   }
 
-  private logFailure(errorKind: string, reason?: string) {
+  private logFailure(errorKind: string, reason?: string, screen?: Screen) {
     console.error(
       JSON.stringify({
         event: "bank_reader_step_failed",
@@ -368,8 +370,32 @@ export abstract class BrowserBank extends Bank {
         documentStatus: this.documentStatus,
         lastResponse: this.lastResponse,
         failedRequest: this.failedRequest,
+        screen,
       }),
     );
+  }
+
+  // What the page showed when the sync failed: its title and the tag names of its visible
+  // custom elements (e.g. app-sign-in-standard-mode), which name the screen without any of
+  // its text, fields or address. Undefined when the page can't be read.
+  protected async describeScreen(): Promise<Screen | undefined> {
+    try {
+      const read = this.page.evaluate(() => {
+        const elements = new Set<string>();
+        for (const element of document.querySelectorAll("*")) {
+          const name = element.localName;
+          if (!name.includes("-") || elements.has(name)) continue;
+          const box = element.getBoundingClientRect();
+          if (box.width > 0 && box.height > 0) elements.add(name);
+          if (elements.size >= 30) break;
+        }
+        return { title: document.title.slice(0, 80), elements: [...elements] };
+      });
+      // A hung page must not hold up the failure report.
+      return await Promise.race([read, delay(3_000).then(() => undefined)]);
+    } catch {
+      return undefined;
+    }
   }
 
   // With BANK_DEBUG_SCREENSHOT=1 (local debugging only), saves the page as it was when
