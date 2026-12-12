@@ -58,7 +58,12 @@ test("Actual writer confirms and safely replays bank and purchase-alert changes"
     await retry.pending(pending);
     const initial = await client.transactions(accountId);
     assert.equal(initial.length, 1);
-    assert.equal(initial[0]?.cleared, false);
+    const [alert] = initial;
+    assert.ok(alert);
+    assert.equal(alert.cleared, false);
+    assert.equal(alert.notes ?? "", "");
+    assert.equal(alert.imported_id, "bank-import:pending:" + alert.id);
+    await client.update(alert.id, { notes: "Team lunch" });
 
     const posted: SyncResult = { kind: "posted", accounts: [{ id: bankId, transactions: [
       { importId: "coffee", amountMilliunits: -12500, date: "2026-12-11", description: "Coffee House" },
@@ -72,11 +77,25 @@ test("Actual writer confirms and safely replays bank and purchase-alert changes"
     assert.equal(after.length, 2);
     assert.equal(after.find(row => row.imported_id === "coffee")?.id, initial[0]?.id);
     assert.equal(after.find(row => row.imported_id === "coffee")?.cleared, true);
+    assert.equal(after.find(row => row.id === alert.id)?.notes, "Team lunch");
     const remove = after.find(row => row.imported_id === "same-amount");
     assert.ok(remove);
     await api.deleteTransaction(remove.id);
     await retry.import("bmo", posted);
     assert.equal((await client.transactions(accountId)).filter(row => !row.tombstone).length, 1);
+
+    const legacyId = "960f9b25-72d1-4db9-b439-dcd9693334e5";
+    await client.add(accountId, [{
+      id: legacyId, date: pending.date, amount: -850, imported_payee: "Bakery",
+      cleared: false, reconciled: false, notes: "Receipt saved\n#bank-import-pending\nFor work",
+    }]);
+    await retry.import("bmo", { kind: "posted", accounts: [{ id: bankId, transactions: [
+      { importId: "bakery", amountMilliunits: -8500, date: "2026-12-11", description: "Bakery" },
+    ] }] });
+    const legacy = (await client.transactions(accountId)).find(row => row.id === legacyId);
+    assert.equal(legacy?.imported_id, "bakery");
+    assert.equal(legacy?.cleared, true);
+    assert.equal(legacy?.notes, "Receipt saved\nFor work");
 
     await retry.pending({ ...pending, messageId: "other@bank.test", merchant: "Another merchant" });
     await retry.pending({ ...pending, messageId: "third@bank.test", merchant: "Another merchant" });

@@ -10,8 +10,12 @@ import type { ActualAccount, ActualClient, ActualPayee, ActualTransaction, Trans
 import type { ActualConfig } from "./config.ts";
 
 const namespace = "4404a43e-8fbd-4b83-a7a4-09d69963b7b5";
-const pendingTag = "#bank-import-pending";
 const dayMs = 86_400_000;
+const legacyPendingTag = /(?<!\S)#bank-import-pending(?!\S)/;
+
+function pendingImportId(id: string) {
+  return "bank-import:pending:" + id;
+}
 
 export function toCents(milliunits: number) {
   return Math.sign(milliunits) * Math.floor((Math.abs(milliunits) + 5) / 10) || 0;
@@ -45,7 +49,18 @@ function postedCandidates(rows: Posted[], seen: Set<string>, cutoffDate?: string
 
 function isPending(row: ActualTransaction) {
   return !row.tombstone && !row.cleared && !row.reconciled && !row.is_parent
-    && !row.is_child && !row.transfer_id && (row.notes ?? "").split(/\s+/).includes(pendingTag);
+    && !row.is_child && !row.transfer_id && (row.imported_id === pendingImportId(row.id)
+      || legacyPendingTag.test(row.notes ?? ""));
+}
+
+function legacyNotesUpdate(row: ActualTransaction) {
+  if (row.imported_id === pendingImportId(row.id) || !row.notes) return {};
+  const notes = row.notes.split("\n").flatMap(line => {
+    if (!legacyPendingTag.test(line)) return [line];
+    const cleaned = line.replaceAll(new RegExp(legacyPendingTag, "g"), "").trim();
+    return cleaned ? [cleaned] : [];
+  }).join("\n");
+  return { notes: notes || null };
 }
 
 function merchantKey(value: string) {
@@ -84,12 +99,11 @@ function planPosted(
     const amount = toCents(source.amountMilliunits);
     const imported_id = source.importId;
     if (candidate) {
-      const notes = candidate.notes?.split("\n").filter(line => line.trim() !== pendingTag).join("\n") || null;
       actions.push({
         kind: "update", accountId, previous: candidate,
         fields: {
           id: candidate.id, date, amount, imported_id, imported_payee: source.description,
-          cleared: true, reconciled: false, notes,
+          cleared: true, reconciled: false, ...legacyNotesUpdate(candidate),
         },
       });
       continue;
@@ -289,7 +303,7 @@ export function actualWriter(config: ActualConfig, client: ActualClient) {
       const action: Action = {
         kind: "add", accountId: targetId, merchant: pending.merchant,
         fields: {
-          id, date: pending.date, amount: toCents(pending.amountMilliunits), notes: pendingTag,
+          id, date: pending.date, amount: toCents(pending.amountMilliunits), imported_id: pendingImportId(id),
           imported_payee: pending.merchant ?? null,
           cleared: false, reconciled: false,
         },
